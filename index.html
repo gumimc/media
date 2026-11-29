@@ -679,7 +679,7 @@ function renderOverview(){
   else body.innerHTML=rows.map(r=>{
     const idPill=`<span class="id-badge">${esc(r.acc.id)}</span>`;
     const deptName=`<span class="dept-label">${esc(r.acc.dept)}</span>`;
-    const orderBtns=r.first?`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-move="${esc(r.acc.id)}" data-d="-1" ${r.di===0?"disabled":""}>▲</button><button type="button" class="order-btn" data-move="${esc(r.acc.id)}" data-d="1" ${r.di>=r.total-1?"disabled":""}>▼</button></div>`:`<span></span>`;
+    const canUp = !(r.di===0 && r.ci===0); const canDown = !(r.di===r.total-1 && r.ci===r.sub.cues.length-1); const orderBtns=`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-move-cue="${esc(r.acc.id)}:${r.ci}" data-d="-1" ${canUp?"":"disabled"}>▲</button><button type="button" class="order-btn" data-move-cue="${esc(r.acc.id)}:${r.ci}" data-d="1" ${canDown?"":"disabled"}>▼</button></div>`;
     const title=r.cue?esc(r.cue.title||`순서 ${r.ci+1}`):`<span class="helper">미등록</span>`;
     const dur=r.cue?.duration?esc(r.cue.duration):`<span class="helper">-</span>`;
     const mic=`${r.sub.mic||0}개 · 스탠드 ${r.sub.reqStand?`${r.sub.standCount||1}개`:"X"} · 천장 ${r.sub.useCeiling?"O":"X"}`;
@@ -721,7 +721,7 @@ function renderOverview(){
   }).join("");
   body.querySelectorAll("[data-ov-dl]").forEach(b=>b.onclick=async()=>{const [accId,ciStr,kind,fiStr]=b.dataset.ovDl.split(":");const acc=state.accounts.find(a=>a.id===accId);if(!acc)return;const cue=getSub(acc).cues?.[Number(ciStr)];if(!cue)return;const fi=Number(fiStr);const meta=kind==="media"?cue.media?.[fi]:kind==="txt"?txtFiles(cue)[fi]:docFiles(cue)[fi];if(meta)await downloadFile(meta)});
   body.querySelectorAll("[data-ov-subtxt]").forEach(b=>b.onclick=()=>{const [accId,ciStr]=b.dataset.ovSubtxt.split(":");const acc=state.accounts.find(a=>a.id===accId);if(!acc)return;const cue=getSub(acc).cues?.[Number(ciStr)];if(!cue?.subtitleText)return;const fname=`${acc.dept}_순서${Number(ciStr)+1}_${sanitize(cue.title||"순서")}_자막.txt`;downloadTextFile(fname,cue.subtitleText);toast(`'${fname}' 다운로드 완료`)});
-  body.querySelectorAll("[data-move]").forEach(b=>b.onclick=()=>moveOrder(b.dataset.move,Number(b.dataset.d)));
+  body.querySelectorAll("[data-move-cue]").forEach(b=>b.onclick=()=>moveCue(b.dataset.moveCue,Number(b.dataset.d))); body.querySelectorAll("[data-move]").forEach(b=>b.onclick=()=>moveOrder(b.dataset.move,Number(b.dataset.d)));
   body.querySelectorAll("[data-del-sub]").forEach(b=>b.onclick=async()=>{
     const acc=state.accounts.find(a=>a.id===b.dataset.delSub);
     if(!acc)return;
@@ -802,6 +802,57 @@ function moveOrder(id,delta){
   saveLocal();
   renderAll();
   toast("부서 순서가 변경되었습니다. '순번 변경 저장'을 눌러 B2에 반영하세요.")
+}
+function moveCue(key,delta){
+  const [accId, ciStr] = key.split(":");
+  const ci = Number(ciStr);
+  const acc = state.accounts.find(a=>a.id===accId);
+  if(!acc) return;
+  const sub = state.subs[acc.id];
+  if(!sub || !Array.isArray(sub.cues)) return;
+  const list = deptList();
+  // flat list of cues in current display order
+  const flat = [];
+  list.forEach(a=>{
+    const s = state.subs[a.id];
+    if(!s) return;
+    (s.cues||[]).forEach((c,i)=> flat.push({accId:a.id, ci:i, cue:c}));
+  });
+  const flatIdx = flat.findIndex(x=>x.accId===accId && x.ci===ci);
+  if(flatIdx<0) return;
+  const targetIdx = flatIdx + delta;
+  if(targetIdx<0 || targetIdx>=flat.length) return;
+  const target = flat[targetIdx];
+  // 같은 부서 안 이동이면 단순 스왑
+  if(target.accId===accId){
+    const cues = sub.cues;
+    if(ci+delta<0 || ci+delta>=cues.length) return;
+    const [moved] = cues.splice(ci,1);
+    cues.splice(ci+delta,0,moved);
+  } else {
+    // 다른 부서로 이동: 현재 큐를 뽑아서 타겟 부서에 삽입
+    const srcSub = state.subs[accId];
+    const dstSub = state.subs[target.accId];
+    if(!srcSub || !dstSub) return;
+    const [moved] = srcSub.cues.splice(ci,1);
+    // 타겟이 위에서 아래로 이동한 경우 삽입 위치 보정
+    let insertAt = target.ci;
+    if(delta>0){
+      // 아래로 이동이면 타겟 뒤에 삽입
+      insertAt = target.ci + 1;
+      if(target.accId!==accId && flatIdx < targetIdx) {
+        // flat 기준이지만 이미 src가 제거됨, 그대로 유지
+      }
+    }
+    dstSub.cues.splice(insertAt,0,moved);
+    srcSub.updatedAt = new Date().toISOString();
+    dstSub.updatedAt = new Date().toISOString();
+  }
+  sub.updatedAt = new Date().toISOString();
+  dirty=true;
+  saveLocal();
+  renderAll();
+  toast("순서 1개가 개별 이동되었습니다. '순번 변경 저장'을 누르면 B2에 반영됩니다.");
 }
 function exportExcel(){
   if(typeof XLSX==="undefined"){toast("엑셀 라이브러리 로드 실패");return}
