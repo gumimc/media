@@ -9,7 +9,7 @@
 <style>
 :root{
   --bg:#f6f7fb;
-  --card:#fff;
+  --card:#ffffff;
   --ink:#0f172a;
   --muted:#64748b;
   --border:#e2e8f0;
@@ -483,6 +483,15 @@ async function refreshB2Files({force=false}={}){
   }
 }
 
+/* [PATCH] 로그인 직후 B2 전체 고침(전체 데이터 + 관리자 파일 목록) 실행 */
+async function refreshAllOnLogin(user){
+  await syncFromB2({force:true,silent:true}).catch(()=>null);
+  if(user?.role==="admin"&&adminTab==="overview"){
+    await refreshB2Files({force:true}).catch(()=>null);
+  }
+  if(!dirty)renderAll();
+}
+
 function noteCell(raw,max=28){const c=String(raw||"").trim();if(!c||c==="-")return `<span class="helper">-</span>`;const flat=c.replace(/\s+/g," ");const needs=flat.length>max||c.length>80;if(!needs)return `<span class="note-cell" title="${esc(c)}"><span class="txt">${esc(c)}</span></span>`;const short=flat.length>max?flat.slice(0,max).trimEnd()+"...":flat;return `<span class="note-cell" title="${esc(c)}"><span class="txt">${esc(short)}</span><button type="button" class="more" data-more>더보기 ▾</button></span>`}
 function currentUser(){return state.accounts.find(a=>a.id===state.sessionId)||null}
 function deptList(){return state.accounts.filter(a=>a.role==="dept").map(a=>{const sub=state.subs[a.id];const seq=sub?.order||a.order||99;return{acc:a,seq}}).sort((x,y)=>x.seq!==y.seq?x.seq-y.seq:String(x.acc.dept).localeCompare(String(y.acc.dept),"ko")).map(x=>x.acc)}
@@ -509,6 +518,7 @@ function renderAll(){
     if(!confirmDiscardIfDirty())return;
     dirty=false;
     await syncFromB2({force:true});
+    if(u.role==="admin"&&adminTab==="overview")await refreshB2Files({force:true});
     toast("B2 동기화 완료")
   };
   $("#logoutBtn").onclick=()=>{
@@ -1051,7 +1061,8 @@ function bind(){
       adminEditId=deptList()[0]?.id||null;
       saveLocal();
       renderAll();
-      toast(`${adm.dept} 계정으로 로그인되었습니다.`);
+      toast(`${adm.dept} 계정으로 로그인되었습니다. B2 전체를 불러옵니다.`);
+      await refreshAllOnLogin(adm);
       return;
     }
     let m=state.accounts.find(a=>a.id===id&&a.pw===pw);
@@ -1067,7 +1078,8 @@ function bind(){
     adminEditId=m.role==="admin"?(deptList()[0]?.id||null):m.id;
     saveLocal();
     renderAll();
-    toast(`${m.dept} 계정으로 로그인되었습니다.`);
+    toast(`${m.dept} 계정으로 로그인되었습니다. B2 전체를 불러옵니다.`);
+    await refreshAllOnLogin(m);
   };
   $("#resetStorageBtn").onclick=async()=>{if(!confirm("브라우저 로컬 캐시 및 저장 데이터를 초기화하시겠습니까?"))return;localStorage.removeItem(STORAGE_KEY);await idbClear();state=defaultState();adminEditId=null;dirty=false;lastSubsSyncAt=0;lastFilesSyncAt=0;renderAll();toast("브라우저 저장소가 초기화되었습니다.")};
   $("#adminDeptSelect").onchange=e=>{
