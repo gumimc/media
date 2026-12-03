@@ -483,7 +483,6 @@ async function refreshB2Files({force=false}={}){
   }
 }
 
-/* [PATCH] 로그인 직후 B2 전체 고침(전체 데이터 + 관리자 파일 목록) 실행 */
 async function refreshAllOnLogin(user){
   await syncFromB2({force:true,silent:true}).catch(()=>null);
   if(user?.role==="admin"&&adminTab==="overview"){
@@ -501,6 +500,73 @@ function setSub(acc,sub){const norm=normSub(sub,acc);state.deletedSubs=(state.de
 function confirmDiscardIfDirty(){
   if(!dirty)return true;
   return confirm("아직 B2에 동기화되지 않은 로컬 변경사항이 있습니다. 저장하지 않고 이동하시겠습니까?");
+}
+
+/* [PATCH] 부서 내 다중 순서(예: 청년부 2개)를 각각 독립 행으로 분리 */
+function buildSplitRows(){
+  const list=deptList();
+  const hiddenSet=new Set(state.hiddenSubs||[]);
+  const visibleDepts=list.filter(acc=>!hiddenSet.has(acc.id)&&hasSubContent(getSub(acc)));
+  const rows=[];
+  let seq=1;
+  visibleDepts.forEach(acc=>{
+    const s=getSub(acc);
+    if(s.cues.length){
+      s.cues.forEach((cue,ci)=>{
+        rows.push({
+          seq:seq++,
+          acc,
+          sub:s,
+          cue:normCue(cue,ci),
+          ci,
+          firstOfDept:ci===0
+        });
+      });
+    }else{
+      rows.push({
+        seq:seq++,
+        acc,
+        sub:s,
+        cue:null,
+        ci:-1,
+        firstOfDept:true
+      });
+    }
+  });
+  return {visibleDepts,rows};
+}
+
+/* [PATCH] 각 순서 행을 개별적으로 한 칸 위/아래로 이동하고 부서별 cues에 반영 */
+function moveSplitRow(rowIdx,delta){
+  const {rows}=buildSplitRows();
+  const targetIdx=rowIdx+delta;
+  if(rowIdx<0||rowIdx>=rows.length||targetIdx<0||targetIdx>=rows.length)return;
+  const nextRows=[...rows];
+  const [moved]=nextRows.splice(rowIdx,1);
+  nextRows.splice(targetIdx,0,moved);
+
+  const deptCueMap=new Map();
+  const deptOrderRank=new Map();
+  nextRows.forEach((r,idx)=>{
+    if(!deptOrderRank.has(r.acc.id))deptOrderRank.set(r.acc.id,idx+1);
+    if(!deptCueMap.has(r.acc.id))deptCueMap.set(r.acc.id,[]);
+    if(r.cue)deptCueMap.get(r.acc.id).push(normCue(r.cue,deptCueMap.get(r.acc.id).length));
+  });
+
+  const now=new Date().toISOString();
+  state.accounts.forEach(a=>{
+    if(a.role==="dept"&&deptOrderRank.has(a.id))a.order=deptOrderRank.get(a.id);
+  });
+  for(const [accId,cues] of deptCueMap.entries()){
+    const acc=state.accounts.find(a=>a.id===accId);
+    if(!acc)continue;
+    const prev=getSub(acc);
+    setSub(acc,{...prev,order:deptOrderRank.get(accId)||prev.order,cues,updatedAt:now});
+  }
+  dirty=true;
+  saveLocal();
+  renderAll();
+  toast(`순서 ${rowIdx+1} → ${targetIdx+1} 개별 이동 완료 (로컬 저장됨 · '순번 변경 저장'으로 B2 반영)`);
 }
 
 function renderAll(){
@@ -814,18 +880,16 @@ async function saveDept(acc,{silent=false,skipSys=false}={}){
 
 function renderOverview(){
   const list=deptList();
-  const hiddenSet=new Set(state.hiddenSubs||[]);
-  const visibleDepts=list.filter(acc=>!hiddenSet.has(acc.id)&&hasSubContent(getSub(acc)));
+  const {visibleDepts,rows}=buildSplitRows();
   let totalCues=0,totalMics=0,totalStands=0,helpCnt=0;
   visibleDepts.forEach(acc=>{const s=getSub(acc);totalMics+=s.mic||0;if(s.reqStand)totalStands+=s.standCount||1;totalCues+=s.cues.length;s.cues.forEach(c=>{if(c.needHelp)helpCnt++})});
   $("#summaryBadges").innerHTML=`<span class="pill pill-blue">전체 부서 ${list.length}개</span><span class="pill pill-green">제출/입력 부서 ${visibleDepts.length}개</span><span class="pill pill-blue">총 큐시트 순서 ${totalCues}개</span><span class="pill pill-muted">마이크 ${totalMics}개 · 스탠드 ${totalStands}개</span>${helpCnt?`<span class="pill pill-warn">자막 도움 요청 ${helpCnt}건</span>`:`<span class="pill pill-green">자막 도움 요청 0건</span>`}`;
-  const rows=[];let seq=1;visibleDepts.forEach((acc,di)=>{const s=getSub(acc);const cues=s.cues.length?s.cues:[null];cues.forEach((cue,ci)=>rows.push({seq:seq++,acc,sub:s,cue,ci,di,total:visibleDepts.length,first:ci===0}))});
   const body=$("#masterBody");
   if(!rows.length)body.innerHTML=`<tr><td colspan="12" class="helper">표시할 제출 부서 및 큐시트가 없습니다.</td></tr>`;
-  else body.innerHTML=rows.map(r=>{
+  else body.innerHTML=rows.map((r,rowIdx)=>{
     const idPill=`<span class="id-badge">${esc(r.acc.id)}</span>`;
     const deptName=`<span>${esc(r.acc.dept)}</span>`;
-    const orderBtns=r.first?`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-move="${esc(r.acc.id)}" data-d="-1" ${r.di===0?"disabled":""}>▲</button><button type="button" class="order-btn" data-move="${esc(r.acc.id)}" data-d="1" ${r.di>=r.total-1?"disabled":""}>▼</button></div>`:`<span></span>`;
+    const orderBtns=`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="-1" ${rowIdx===0?"disabled":""} title="${r.seq}번 순서를 한 칸 위로 이동">▲</button><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="1" ${rowIdx>=rows.length-1?"disabled":""} title="${r.seq}번 순서를 한 칸 아래로 이동">▼</button></div>`;
     const title=r.cue?esc(r.cue.title||`순서 ${r.ci+1}`):`<span class="helper">미등록</span>`;
     const dur=r.cue?.duration?esc(r.cue.duration):`<span class="helper">-</span>`;
     const mic=`${r.sub.mic||0}개 · 스탠드 ${r.sub.reqStand?`${r.sub.standCount||1}개`:"X"} · 천장 ${r.sub.useCeiling?"O":"X"}`;
@@ -862,12 +926,12 @@ function renderOverview(){
       });
     }
     const memo=[r.cue?.note,r.sub.note].filter(Boolean).join(" / ");
-    const del=r.first?`<button type="button" class="btn btn-danger btn-xs nowrap" data-del-sub="${esc(r.acc.id)}">제출삭제</button>`:`<span></span>`;
+    const del=r.firstOfDept?`<button type="button" class="btn btn-danger btn-xs nowrap" data-del-sub="${esc(r.acc.id)}">제출삭제</button>`:`<span></span>`;
     return `<tr><td class="nowrap"><b>${r.seq}</b></td><td>${orderBtns}</td><td class="nowrap">${idPill}</td><td class="nowrap">${deptName}</td><td>${title}</td><td class="nowrap">${dur}</td><td class="nowrap">${esc(mic)}</td><td>${noteCell(`${inst} | ${req}`,30)}</td><td class="nowrap">${subHtml}</td><td><div class="media-stack">${chips.length?chips.join(""):`<span class="helper">-</span>`}</div></td><td>${noteCell(memo,28)}</td><td>${del}</td></tr>`
   }).join("");
   body.querySelectorAll("[data-ov-dl]").forEach(b=>b.onclick=async()=>{const [accId,ciStr,kind,fiStr]=b.dataset.ovDl.split(":");const acc=state.accounts.find(a=>a.id===accId);if(!acc)return;const cue=getSub(acc).cues?.[Number(ciStr)];if(!cue)return;const fi=Number(fiStr);const meta=kind==="media"?cue.media?.[fi]:kind==="txt"?txtFiles(cue)[fi]:docFiles(cue)[fi];if(meta)await downloadFile(meta)});
   body.querySelectorAll("[data-ov-subtxt]").forEach(b=>b.onclick=()=>{const [accId,ciStr]=b.dataset.ovSubtxt.split(":");const acc=state.accounts.find(a=>a.id===accId);if(!acc)return;const cue=getSub(acc).cues?.[Number(ciStr)];if(!cue?.subtitleText)return;const fname=`${acc.dept}_순서${Number(ciStr)+1}_${sanitize(cue.title||"순서")}_자막.txt`;downloadTextFile(fname,cue.subtitleText);toast(`'${fname}' 다운로드 완료`)});
-  body.querySelectorAll("[data-move]").forEach(b=>b.onclick=()=>moveOrder(b.dataset.move,Number(b.dataset.d)));
+  body.querySelectorAll("[data-row-move]").forEach(b=>b.onclick=()=>moveSplitRow(Number(b.dataset.rowMove),Number(b.dataset.d)));
   body.querySelectorAll("[data-del-sub]").forEach(b=>b.onclick=async()=>{
     const acc=state.accounts.find(a=>a.id===b.dataset.delSub);
     if(!acc)return;
@@ -937,22 +1001,6 @@ function renderManage(){
     await b2.deleteSub(target.id).catch(()=>null);
     toast(`'${target.dept}' 계정이 삭제되었습니다.`)
   })
-}
-
-function moveOrder(id,delta){
-  const list=deptList();
-  const idx=list.findIndex(a=>a.id===id);
-  if(idx<0)return;
-  const t=idx+delta;
-  if(t<0||t>=list.length)return;
-  const [m]=list.splice(idx,1);
-  list.splice(t,0,m);
-  const now=new Date().toISOString();
-  list.forEach((a,i)=>{a.order=i+1;const s=state.subs[a.id];if(s){s.order=i+1;s.updatedAt=now}});
-  dirty=true;
-  saveLocal();
-  renderAll();
-  toast("부서 순서가 변경되었습니다. '순번 변경 저장'을 눌러 B2에 반영하세요.")
 }
 
 function exportExcel(){
@@ -1175,15 +1223,32 @@ function bind(){
     await syncFromB2({force:true});
     toast("B2 큐시트 데이터를 새로고침했습니다.")
   };
+  /* [PATCH] 분리된 각 순서 객체 기준으로 부서별 cues 및 순번 저장 */
   $("#saveOrderBtn").onclick=async()=>{
+    const {rows}=buildSplitRows();
+    const deptCueMap=new Map();
+    const deptOrderRank=new Map();
+    rows.forEach((r,idx)=>{
+      if(!deptOrderRank.has(r.acc.id))deptOrderRank.set(r.acc.id,idx+1);
+      if(!deptCueMap.has(r.acc.id))deptCueMap.set(r.acc.id,[]);
+      if(r.cue)deptCueMap.get(r.acc.id).push(normCue(r.cue,deptCueMap.get(r.acc.id).length));
+    });
     const now=new Date().toISOString();
-    deptList().forEach((a,i)=>{a.order=i+1;const s=state.subs[a.id];if(s){s.order=i+1;s.updatedAt=now}});
+    state.accounts.forEach(a=>{
+      if(a.role==="dept"&&deptOrderRank.has(a.id))a.order=deptOrderRank.get(a.id);
+    });
+    for(const [accId,cues] of deptCueMap.entries()){
+      const acc=state.accounts.find(a=>a.id===accId);
+      if(!acc)continue;
+      const prev=getSub(acc);
+      setSub(acc,{...prev,order:deptOrderRank.get(accId)||prev.order,cues,updatedAt:now});
+    }
     saveLocal();
     try{
       await b2.saveSys();
       for(const acc of deptList()){const s=state.subs[acc.id];if(s&&hasSubContent(s))await b2.saveDept(acc,s)}
       dirty=false;
-      toast("부서 순서가 B2에 저장되었습니다.")
+      toast("개별 순서 및 부서 순서가 B2에 저장되었습니다.")
     }catch(e){toast(`순서 B2 저장 오류: ${e.message}`)}
   };
   $("#refreshB2Btn").onclick=async()=>{await refreshB2Files();toast("B2 파일 목록을 새로고침했습니다.")};
