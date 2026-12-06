@@ -538,51 +538,41 @@ function buildSplitRows(){
   return {visibleDepts,rows};
 }
 
-/* 개별 순서 행(rowIdx)을 한 칸 위/아래로 이동 */
+/* 개별 순서 행(rowIdx)을 같은 부서 내에서 한 칸 위/아래로 이동 */
 function moveSplitRow(rowIdx,delta){
   const {rows}=buildSplitRows();
   const targetIdx=rowIdx+delta;
-  if(rowIdx<0||rowIdx>=rows.length||targetIdx<0||targetIdx>=rows.length) return;
-  
-  const movedRow = rows[rowIdx];
-  const targetRow = rows[targetIdx];
+  if(rowIdx<0||rowIdx>=rows.length||targetIdx<0||targetIdx>=rows.length)return;
 
-  // 다른 부서면 이동 금지 -> 같은 부서 안에서만 개별 이동
-  if(movedRow.acc.id !== targetRow.acc.id){
+  const movedRow=rows[rowIdx];
+  const targetRow=rows[targetIdx];
+
+  if(movedRow.acc.id!==targetRow.acc.id){
     toast("같은 부서 안에서만 개별 순서 이동이 가능합니다.");
     return;
   }
 
-  const accId = movedRow.acc.id;
-  const sub = state.subs[accId];
-  if(!sub || !sub.cues) return;
+  const accId=movedRow.acc.id;
+  const sub=state.subs[accId];
+  if(!sub||!Array.isArray(sub.cues))return;
 
-  // 같은 부서 내 큐 2개의 위치 교환
-  const cues = [...sub.cues];
-  const from = movedRow.ci;
-  const to = targetRow.ci;
-  if(from<0||to<0||from>=cues.length||to>=cues.length) return;
+  const cues=[...sub.cues];
+  const from=movedRow.ci;
+  const to=targetRow.ci;
+  if(from<0||to<0||from>=cues.length||to>=cues.length)return;
 
-  const [moved] = cues.splice(from,1);
+  const [moved]=cues.splice(from,1);
   cues.splice(to,0,moved);
 
-  setSub(subs[accId] ? state.accounts.find(a=>a.id===accId) : movedRow.acc, {...sub, cues, updatedAt:new Date().toISOString()});
-  // 위 setSub가 acc 객체 필요해서 다시 정확히
-  const accObj = state.accounts.find(a=>a.id===accId);
+  const accObj=state.accounts.find(a=>a.id===accId);
   if(accObj){
-    setSub(accObj,{...sub, cues, updatedAt:new Date().toISOString()});
+    setSub(accObj,{...sub,cues,updatedAt:new Date().toISOString()});
   }
 
   dirty=true;
   saveLocal();
   renderAll();
   toast(`${movedRow.acc.dept} - ${from+1}번째 ↔ ${to+1}번째 개별 이동 완료`);
-}
-
-  dirty=true;
-  saveLocal();
-  renderAll();
-  toast(`순서 ${rowIdx+1} → ${targetIdx+1} 이동 완료 ('순번 변경 저장'을 눌러 반영하세요)`);
 }
 
 function renderAll(){
@@ -718,7 +708,7 @@ function renderCues(sub,acc){
   c.innerHTML=cues.map((cue,idx)=>{const n=normCue(cue,idx);const yt=ytNorm(n.youtube);return `<div class="cue" data-idx="${idx}" data-cue-id="${esc(n.id)}"><div class="cue-head"><b data-num="${idx+1}">순서 ${idx+1}</b><div style="display:flex;gap:4px"><button type="button" class="btn btn-outline btn-xs" data-up="${idx}" ${idx===0?"disabled":""}>▲</button><button type="button" class="btn btn-outline btn-xs" data-down="${idx}" ${idx===cues.length-1?"disabled":""}>▼</button><button type="button" class="btn btn-danger btn-xs" data-del="${idx}">삭제</button></div></div><div class="grid3"><div><label>순서명 / 주제<input type="text" class="f-title" value="${esc(n.title)}" placeholder="예: 찬양, 특송, 율동"></label></div><div><label>예상 소요 시간<input type="text" class="f-dur" value="${esc(n.duration)}" placeholder="예: 3분"></label></div><div><label>유튜브 링크 (선택)<input type="url" class="f-yt" value="${esc(n.youtube)}" placeholder="https://youtu.be/..."></label>${yt?`<div style="margin-top:4px"><a class="yt" href="${esc(yt)}" target="_blank" rel="noopener">▶ 유튜브 링크 열기</a></div>`:(n.youtube?`<div class="helper" style="color:var(--danger)">올바른 유튜브 URL을 확인해 주세요.</div>`:"")}</div></div><div class="cue-play-row"><label class="check"><input type="checkbox" class="f-reqBgm" ${n.reqBgm?"checked":""}> 🎵 BGM 재생 요청</label><input type="text" class="f-bgmNote" value="${esc(n.bgmNote||"")}" placeholder="BGM 상세" style="flex:1;min-width:160px;padding:6px 10px;font-size:13px"><label class="check"><input type="checkbox" class="f-reqVideo" ${n.reqVideo?"checked":""}> 🎬 영상 재생 요청</label><input type="text" class="f-videoNote" value="${esc(n.videoNote||"")}" placeholder="영상 상세" style="flex:1;min-width:160px;padding:6px 10px;font-size:13px"></div><div class="upload-grid"><div class="upload-box"><div class="upload-top"><span class="upload-title">🎵 음원 / 영상 파일 <small style="color:#94a3b8">최대 500MB</small></span><label class="upload-btn">📁 파일 선택<input type="file" class="f-media" accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.mov,.avi,.mkv,.webm" multiple></label></div><div style="font-size:11px;color:#94a3b8">MP3 · WAV · MP4 · MOV 등</div>${n.media.length?`<ul class="file-list">${n.media.map((f,i)=>`<li><span class="fname" title="${esc(f.name)}">${esc(f.name)}</span> <span class="fsize">(${fmt(f.size)})</span> ${f.b2Key?`<span class="pill pill-green">B2</span>`:`<span class="pill pill-warn">로컬</span>`} <button type="button" class="btn btn-outline btn-xs" data-dl-m="${idx}:${i}">다운로드</button> <button type="button" class="btn btn-danger btn-xs" data-del-m="${idx}:${i}">삭제</button></li>`).join("")}</ul>`:`<div class="helper">등록된 음원/영상 파일이 없습니다.</div>`}</div><div class="upload-box"><div class="upload-top"><span class="upload-title">📄 자막 파일 <small style="color:#94a3b8">.txt</small></span><label class="upload-btn">📁 파일 선택<input type="file" class="f-txt" accept=".txt,text/plain" multiple></label></div>${txtFiles(n).length?`<ul class="file-list">${txtFiles(n).map((f,i)=>`<li><span class="fname" title="${esc(f.name)}">${esc(f.name)}</span> <span class="fsize">(${fmt(f.size)})</span> ${f.b2Key?`<span class="pill pill-green">B2</span>`:`<span class="pill pill-warn">로컬</span>`} <button type="button" class="btn btn-outline btn-xs" data-dl-t="${idx}:${i}">다운로드</button> <button type="button" class="btn btn-danger btn-xs" data-del-t="${idx}:${i}">삭제</button></li>`).join("")}</ul>`:`<div class="helper">등록된 .txt 자막 파일이 없습니다.</div>`}</div><div class="upload-box"><div class="upload-top"><span class="upload-title">📑 워드/문서 <small style="color:#94a3b8">별도 첨부</small></span><label class="upload-btn">📁 파일 선택<input type="file" class="f-doc" accept=".doc,.docx,.hwp,.hwpx,.pdf,.ppt,.pptx" multiple></label></div>${docFiles(n).length?`<ul class="file-list">${docFiles(n).map((f,i)=>`<li><span class="fname" title="${esc(f.name)}">${esc(f.name)}</span> <span class="fsize">(${fmt(f.size)})</span> ${f.b2Key?`<span class="pill pill-green">B2</span>`:`<span class="pill pill-warn">로컬</span>`} <button type="button" class="btn btn-outline btn-xs" data-dl-d="${idx}:${i}">다운로드</button> <button type="button" class="btn btn-danger btn-xs" data-del-d="${idx}:${i}">삭제</button></li>`).join("")}</ul>`:`<div class="helper">첨부된 참고 문서가 없습니다.</div>`}</div></div><div style="margin-top:10px"><label>자막 직접 입력 / 붙여넣기 (저장 시 .txt로 B2 자동 업로드)<textarea class="f-text" style="min-height:76px" placeholder="자막 가사나 대사를 여기에 직접 입력하거나 붙여넣으세요.">${esc(n.subtitleText||"")}</textarea></label></div><div class="help ${n.needHelp?"req":""}"><label class="check"><input type="checkbox" class="f-help" ${n.needHelp?"checked":""}>자막 제작/정리 도움 요청</label><input type="text" class="f-helpnote" style="margin-top:8px" value="${esc(n.helpNote||"")}" placeholder="예: 찬양 후렴 반복 구간 자막 정리 필요"></div><div style="margin-top:10px"><label>순서별 음향/영상/진행 메모<input type="text" class="f-note" value="${esc(n.note||"")}" placeholder="예: 01:20 페이드아웃, 조명 어둡게"></label></div></div>`}).join("");
   c.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.up);const cur=collectDept(acc);if(i>0){const [it]=cur.cues.splice(i,1);cur.cues.splice(i-1,0,it);setSub(acc,cur);saveLocal();markDirty(acc);renderCues(cur,acc)}});
   c.querySelectorAll("[data-down]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.down);const cur=collectDept(acc);if(i<cur.cues.length-1){const [it]=cur.cues.splice(i,1);cur.cues.splice(i+1,0,it);setSub(acc,cur);saveLocal();markDirty(acc);renderCues(cur,acc)}});
-  c.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{const i=Number(b.dataset.del);const cur=collectDept(acc);const rem=cur.cues[i];cur.cues.splice(i,1);if(rem){for(const f of [...(rem.media||[]),...txtFiles(rem),...docFiles(rem)]){if(f?.b2Key)await b2.deleteFile(f.b2Key).catch(()=>null);if(f?.id)await idbDel(f.id)}}setSub(acc,cur);saveLocal();markDirty(acc);renderCues(cur,acc);toast(`순서 ${i+1}이 제거되었습니다. '저장 및 B2 동기화'를 눌러 반영하세요.`)});
+  c.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{const i=Number(b.dataset.del);const cur=collectDept(acc);const rem=cur.cues[i];cur.cues.splice(i,1);if(rem){for(const f of [...(rem.media||[]),...txtFiles(rem),...docFiles(rem)]){if(f?.b2Key)await b2.deleteFile(f.b2Key).catch(()=>null);if(f?.id)await idbDel(f.id)}}setSub(acc,cur);saveLocal();markDirty(acc);renderCues(cur,acc);toast(`순서 ${i+1}이 삭제되었습니다. '저장 및 B2 동기화'를 눌러 반영하세요.`)});
   c.querySelectorAll(".f-media").forEach(inp=>inp.onchange=async(e)=>{const fs=Array.from(e.target.files||[]);e.target.value="";if(fs.length)await uploadToCue(acc,Number(inp.closest(".cue").dataset.idx),fs,"media")});
   c.querySelectorAll(".f-txt").forEach(inp=>inp.onchange=async(e)=>{const fs=Array.from(e.target.files||[]);e.target.value="";if(fs.length)await uploadToCue(acc,Number(inp.closest(".cue").dataset.idx),fs,"subtitle_txt")});
   c.querySelectorAll(".f-doc").forEach(inp=>inp.onchange=async(e)=>{const fs=Array.from(e.target.files||[]);e.target.value="";if(fs.length)await uploadToCue(acc,Number(inp.closest(".cue").dataset.idx),fs,"subtitle_doc")});
@@ -890,9 +880,9 @@ function renderOverview(){
   else body.innerHTML=rows.map((r,rowIdx)=>{
     const idPill=`<span class="id-badge">${esc(r.acc.id)}</span>`;
     const deptName=`<span>${esc(r.acc.dept)}</span>`;
-const prevSame = rowIdx>0 && rows[rowIdx-1].acc.id===r.acc.id;
-const nextSame = rowIdx<rows.length-1 && rows[rowIdx+1].acc.id===r.acc.id;
-const orderBtns=`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="-1" ${!prevSame?"disabled":""} title="${prevSame?'같은 부서 내에서 한 칸 위로':'같은 부서 내에서만 이동 가능'}">▲</button><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="1" ${!nextSame?"disabled":""} title="${nextSame?'같은 부서 내에서 한 칸 아래로':'같은 부서 내에서만 이동 가능'}">▼</button></div>`;
+    const prevSame=rowIdx>0&&rows[rowIdx-1].acc.id===r.acc.id;
+    const nextSame=rowIdx<rows.length-1&&rows[rowIdx+1].acc.id===r.acc.id;
+    const orderBtns=`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="-1" ${!prevSame?"disabled":""} title="${prevSame?"같은 부서 내에서 한 칸 위로":"같은 부서 내에서만 이동 가능"}">▲</button><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="1" ${!nextSame?"disabled":""} title="${nextSame?"같은 부서 내에서 한 칸 아래로":"같은 부서 내에서만 이동 가능"}">▼</button></div>`;
     const title=r.cue?esc(r.cue.title||`순서 ${r.ci+1}`):`<span class="helper">미등록</span>`;
     const dur=r.cue?.duration?esc(r.cue.duration):`<span class="helper">-</span>`;
     const mic=`${r.sub.mic||0}개 · 스탠드 ${r.sub.reqStand?`${r.sub.standCount||1}개`:"X"} · 천장 ${r.sub.useCeiling?"O":"X"}`;
