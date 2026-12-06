@@ -92,7 +92,7 @@ let lastSubsSyncAt=0, lastFilesSyncAt=0;
 function setAutoSaveStatus(text,tone="muted"){const el=$("#autoSaveBadge");if(!el)return;el.textContent=text;el.className=`pill pill-${tone}`}
 function setB2Status(text){const el=$("#b2Status");if(el)el.textContent=text}
 async function fetchTimeout(url,opt={},ms=15000){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{return await fetch(url,{...opt,signal:c.signal})}finally{clearTimeout(t)}}
-const b2={async getSubs(){const r=await fetchTimeout(`${WORKER}?action=submissions&_t=${Date.now()}`,{cache:"no-store"},20000);const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||`submissions ${r.status}`);return d.submissions||{}},async saveSub(uid,payload){const r=await fetchTimeout(`${WORKER}?action=save_submission`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deptId:uid,submission:payload})},15000);if(!r.ok)throw new Error(`save ${r.status}: ${await r.text().catch(()=> "")}`)},async saveSys(){return this.saveSub(SYS_KEY,{isSystemMeta:true,uid:SYS_KEY,event:state.event,accounts:ensureAdmin(state.accounts),deletedSubs:state.deletedSubs||[],hiddenSubs:state.hiddenSubs||[],flatOrder:state.flatOrder||null,updatedAt:new Date().toISOString()})},async saveDept(acc,sub){return this.saveSub(uidOf(acc),normSub(sub,acc))},async deleteSub(uid){const r=await fetchTimeout(`${WORKER}?action=delete`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:`_submissions/${uid}.json`,deptId:uid})},12000);if(!r.ok)throw new Error(`delete sub ${r.status}`)},async listFiles(){const r=await fetchTimeout(`${WORKER}?action=list&_t=${Date.now()}`,{cache:"no-store"},20000);const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||`list ${r.status}`);return d.files||[]},async upload(file,dept,kind,fileId,onProg){if(file.size>MAX_FILE)throw new Error(`500MB 초과: ${fmt(file.size)}`);const key=`event_files/${sanitize(dept||file.name||"부서")}/${sanitize(kind)}/${sanitize(fileId)}_${sanitize(file.name)}`;const isTxtKind=kind==="subtitle_txt"||file.name.toLowerCase().endsWith(".txt");const url=`${WORKER}?action=${isTxtKind?"upload_text":"upload_file"}&objectKey=${encodeURIComponent(key)}`;if(onProg)onProg(`${file.name} B2 업로드 중...`);const timeout=Math.min(600000,Math.max(60000,Math.ceil(file.size/(5*1024*1024))*20000));const r=await fetchTimeout(url,{method:"POST",headers:{"Content-Type":isTxtKind?"text/plain; charset=utf-8":(file.type||"application/octet-stream"),"X-File-Name":encodeURIComponent(file.name),"X-File-Size":String(file.size)},body:file},timeout);const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||`upload ${r.status}`);return{b2Key:d.objectKey||key,b2Bucket:BUCKET,uploadedAt:new Date().toISOString()}},async deleteFile(key){const r=await fetchTimeout(`${WORKER}?action=delete`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:key})},15000);if(!r.ok)throw new Error(`delete ${r.status}`)},async resetAll(){const r=await fetchTimeout(`${WORKER}?action=reset_all`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})},25000);if(!r.ok)throw new Error(`reset ${r.status}`)},async downloadBlob(meta){const rec=await idbGet(meta?.id);if(rec?.data)return new Blob([rec.data],{type:rec.type||meta.type||"application/octet-stream"});if(meta?.b2Key){const url=`${WORKER}?objectKey=${encodeURIComponent(meta.b2Key)}&fileName=${encodeURIComponent(meta.name||"download")}`;const r=await fetchTimeout(url,{},30000);if(r.ok){const blob=await r.blob();if(blob.size<=LOCAL_CACHE_MAX&&meta?.id){await idbPut(new File([blob],meta.name||"file",{type:blob.type||meta.type||"application/octet-stream"}),meta.id).catch(()=>null);}return blob}}return null}};
+const b2={async getSubs(){const r=await fetchTimeout(`${WORKER}?action=submissions&_t=${Date.now()}`,{cache:"no-store"},10000);const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||`submissions ${r.status}`);return d.submissions||{}},async saveSub(uid,payload){const r=await fetchTimeout(`${WORKER}?action=save_submission`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({deptId:uid,submission:payload})},15000);if(!r.ok)throw new Error(`save ${r.status}: ${await r.text().catch(()=> "")}`)},async saveSys(){return this.saveSub(SYS_KEY,{isSystemMeta:true,uid:SYS_KEY,event:state.event,accounts:ensureAdmin(state.accounts),deletedSubs:state.deletedSubs||[],hiddenSubs:state.hiddenSubs||[],flatOrder:state.flatOrder||null,updatedAt:new Date().toISOString()})},async saveDept(acc,sub){return this.saveSub(uidOf(acc),normSub(sub,acc))},async deleteSub(uid){const r=await fetchTimeout(`${WORKER}?action=delete`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:`_submissions/${uid}.json`,deptId:uid})},12000);if(!r.ok)throw new Error(`delete sub ${r.status}`)},async listFiles(){const r=await fetchTimeout(`${WORKER}?action=list&_t=${Date.now()}`,{cache:"no-store"},20000);const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||`list ${r.status}`);return d.files||[]},async upload(file,dept,kind,fileId,onProg){if(file.size>MAX_FILE)throw new Error(`500MB 초과: ${fmt(file.size)}`);const key=`event_files/${sanitize(dept||file.name||"부서")}/${sanitize(kind)}/${sanitize(fileId)}_${sanitize(file.name)}`;const isTxtKind=kind==="subtitle_txt"||file.name.toLowerCase().endsWith(".txt");const url=`${WORKER}?action=${isTxtKind?"upload_text":"upload_file"}&objectKey=${encodeURIComponent(key)}`;if(onProg)onProg(`${file.name} B2 업로드 중...`);const timeout=Math.min(600000,Math.max(60000,Math.ceil(file.size/(5*1024*1024))*20000));const r=await fetchTimeout(url,{method:"POST",headers:{"Content-Type":isTxtKind?"text/plain; charset=utf-8":(file.type||"application/octet-stream"),"X-File-Name":encodeURIComponent(file.name),"X-File-Size":String(file.size)},body:file},timeout);const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||`upload ${r.status}`);return{b2Key:d.objectKey||key,b2Bucket:BUCKET,uploadedAt:new Date().toISOString()}},async deleteFile(key){const r=await fetchTimeout(`${WORKER}?action=delete`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:key})},15000);if(!r.ok)throw new Error(`delete ${r.status}`)},async resetAll(){const r=await fetchTimeout(`${WORKER}?action=reset_all`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})},25000);if(!r.ok)throw new Error(`reset ${r.status}`)},async downloadBlob(meta){const rec=await idbGet(meta?.id);if(rec?.data)return new Blob([rec.data],{type:rec.type||meta.type||"application/octet-stream"});if(meta?.b2Key){const url=`${WORKER}?objectKey=${encodeURIComponent(meta.b2Key)}&fileName=${encodeURIComponent(meta.name||"download")}`;const r=await fetchTimeout(url,{},30000);if(r.ok){const blob=await r.blob();if(blob.size<=LOCAL_CACHE_MAX&&meta?.id){await idbPut(new File([blob],meta.name||"file",{type:blob.type||meta.type||"application/octet-stream"}),meta.id).catch(()=>null);}return blob}}return null}};
 function sanitize(s){return String(s||"file").replace(/[\\/:*?"<>|]/g,"_").replace(/\s+/g,"_")}
 function idb(){return new Promise((res,rej)=>{const q=indexedDB.open(IDB_NAME,1);q.onupgradeneeded=()=>{const db=q.result;if(!db.objectStoreNames.contains(IDB_STORE))db.createObjectStore(IDB_STORE,{keyPath:"id"})};q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
 async function idbPut(file,id){if(!file||file.size>LOCAL_CACHE_MAX)return false;try{const db=await idb();const buf=await file.arrayBuffer();await new Promise((res,rej)=>{const tx=db.transaction(IDB_STORE,"readwrite");tx.objectStore(IDB_STORE).put({id,name:file.name,type:file.type,size:file.size,data:buf});tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});return true}catch{return false}}
@@ -104,7 +104,7 @@ async function syncFromB2({force=false,silent=false}={}){
   if(dirty&&!force){setB2Status("미저장 변경이 있어 동기화를 건너뜀");return false}
   const now=Date.now();
   if(!force&&lastSubsSyncAt&&(now-lastSubsSyncAt)<SYNC_COOLDOWN_MS){setB2Status(`최근 B2 동기화 재사용 (${new Date(lastSubsSyncAt).toLocaleTimeString("ko-KR")})`);if(!silent)renderAll();return true}
-  isSyncing=true;setB2Status("B2 동기화 중...");
+  isSyncing=true;setB2Status("B2 동기화 중... (최대 10초)"); const syncToast = toast("B2 동기화 중...");
   try{
     const remote=await b2.getSubs();lastSubsSyncAt=Date.now();
     const sys=remote[SYS_KEY];
@@ -121,7 +121,16 @@ async function syncFromB2({force=false,silent=false}={}){
     state.subs=next;state.accounts=ensureAdmin(state.accounts);saveLocal();setB2Status(`B2 동기화 완료 (${new Date().toLocaleTimeString("ko-KR")})`);if(!silent)renderAll();return true
   }catch(e){console.warn(e);setB2Status(`B2 동기화 오류: ${e.message}`);if(!silent)toast(`B2 동기화 오류: ${e.message}`);return false}finally{isSyncing=false}}
 async function refreshB2Files({force=false}={}){const now=Date.now();if(!force&&lastFilesSyncAt&&(now-lastFilesSyncAt)<SYNC_COOLDOWN_MS){setB2Status(`B2 파일 목록 ${b2Files.length}개 (캐시 표시)`);renderB2Table();return}try{setB2Status("B2 파일 목록 조회 중...");b2Files=await b2.listFiles();lastFilesSyncAt=Date.now();setB2Status(`B2 파일 ${b2Files.length}개 연결됨`);renderB2Table()}catch(e){setB2Status(`B2 목록 오류: ${e.message}`);renderB2Table()}}
-async function refreshAllOnLogin(user){await syncFromB2({force:true,silent:true}).catch(()=>null);if(user?.role==="admin"&&adminTab==="overview"){await refreshB2Files({force:true}).catch(()=>null);}if(!dirty)renderAll();}
+async function refreshAllOnLogin(user){
+  const t0=performance.now();
+  await syncFromB2({force:true,silent:true}).catch(()=>null);
+  console.log(`[SYNC] subs ${Math.round(performance.now()-t0)}ms`);
+  if(!dirty) renderAll();
+  // B2 파일 목록은 첫 화면 렌더 후 백그라운드로, 관리자만
+  if(user?.role==="admin"){
+    refreshB2Files({force:true}).catch(()=>null);
+  }
+}
 function noteCell(raw,max=28){const c=String(raw||"").trim();if(!c||c==="-")return `<span class="helper">-</span>`;const flat=c.replace(/\s+/g," ");const needs=flat.length>max||c.length>80;if(!needs)return `<span class="note-cell" title="${esc(c)}"><span class="txt">${esc(c)}</span></span>`;const short=flat.length>max?flat.slice(0,max).trimEnd()+"...":flat;return `<span class="note-cell" title="${esc(c)}"><span class="txt">${esc(short)}</span><button type="button" class="more" data-more>더보기 ▾</button></span>`}
 function currentUser(){return state.accounts.find(a=>a.id===state.sessionId)||null}
 function deptList(){return state.accounts.filter(a=>a.role==="dept").map(a=>{const sub=state.subs[a.id];const seq=sub?.order||a.order||99;return{acc:a,seq}}).sort((x,y)=>x.seq!==y.seq?x.seq-y.seq:String(x.acc.dept).localeCompare(String(y.acc.dept),"ko")).map(x=>x.acc)}
@@ -189,15 +198,42 @@ function buildSplitRows(){
   const visibleDepts=deptList().filter(acc=>!hiddenSet.has(acc.id)&&hasSubContent(getSub(acc)));
   return {visibleDepts,rows,flat};
 }
+let _orderAutoSaveTimer=null;
+let _orderSaving=false;
+async function autoSaveFlatOrderImmediate(){
+  if(_orderSaving) return;
+  _orderSaving=true;
+  const btn=$("#saveOrderBtn");
+  const prev=btn?btn.textContent:"";
+  if(btn){ btn.disabled=true; btn.textContent="자동 동기화 중..."; }
+  try{
+    // 로컬 account order도 함께 최신화
+    const flat=ensureFlatOrder();
+    const deptFirstPos=new Map();
+    flat.forEach((e,i)=>{ if(!deptFirstPos.has(e.accId)) deptFirstPos.set(e.accId,i); });
+    state.accounts.forEach(a=>{ if(a.role==="dept"&&deptFirstPos.has(a.id)) a.order=deptFirstPos.get(a.id)+1; });
+    await b2.saveSys();
+    lastSubsSyncAt=Date.now();
+    dirty=false;
+    setB2Status(`자동 동기화 완료 (${new Date().toLocaleTimeString("ko-KR")})`);
+    if(btn) btn.textContent="✓ 자동 저장됨";
+    setTimeout(()=>{ if(btn) btn.textContent=prev||"순번 변경 저장"; },1500);
+  }catch(e){
+    console.warn("auto save fail",e);
+    setB2Status(`자동 동기화 실패: ${e.message}`);
+    toast(`자동 동기화 실패, 수동 저장 눌러주세요: ${e.message}`);
+    dirty=true;
+  }finally{
+    _orderSaving=false;
+    if(btn){ btn.disabled=false; }
+  }
+}
 function moveSplitRow(rowIdx,delta){
   const {rows}=buildSplitRows();
   const targetIdx=rowIdx+delta;
   if(rowIdx<0||rowIdx>=rows.length||targetIdx<0||targetIdx>=rows.length) return;
   const flat=state.flatOrder;
   if(!Array.isArray(flat)) return;
-  // flat에서 rowIdx에 해당하는 인덱스 찾기 - rows와 flat은 1:1이므로 같은 인덱스
-  // 단 hidden 등으로 필터된 경우 보정 필요: rows는 flat의 필터된 결과이지만 ensureFlatOrder가 이미 hidden 제외 안하므로 일단 단순 스왑
-  // 정확히 하려면 flat 인덱스를 rows 기준으로 매핑
   const flatIndices=[];
   const hiddenSet=new Set(state.hiddenSubs||[]);
   let rPos=0;
@@ -220,7 +256,10 @@ function moveSplitRow(rowIdx,delta){
   dirty=true;
   saveLocal();
   renderAll();
-  toast(`${rowIdx+1} → ${targetIdx+1} 개별 이동 완료 (쪼개진 상태 유지)`);
+  toast(`${rowIdx+1} → ${targetIdx+1} 이동 - 자동 동기화 중...`);
+  // 즉시 자동 동기화 (디바운스 300ms)
+  clearTimeout(_orderAutoSaveTimer);
+  _orderAutoSaveTimer=setTimeout(()=>{ autoSaveFlatOrderImmediate(); },300);
 }
 
 function renderAll(){
@@ -370,38 +409,44 @@ function bind(){
   $("#fillAdminSampleBtn").onclick=()=>{state.event={name:"2026 부서 연합 행사 큐시트",date:"2026.12.20(주일) 14:00 / 본당",notice:"음원·자막 파일 및 유튜브 링크를 확인해 주세요.",updatedAt:Date.now()};deptList().forEach((acc,i)=>{const ex=getSub(acc);if(!ex.cues.length){const s=emptySub(acc);s.order=i+1;s.contact=`${acc.dept} 담당자 / 010-1111-222${i}`;s.mic=(i%3)+1;s.reqStand=i%2===0;s.standCount=s.reqStand?2:0;s.useCeiling=i%4===0;s.instruments=i%2===0?["어쿠스틱피아노"]:["신디","드럼"];s.reqBgm=true;s.reqVideo=i%2===1;s.note=`${acc.dept} 예시 전달사항`;s.cues=[normCue({id:`sample_${acc.id}`,title:`${acc.dept} 발표 순서`,duration:"3분",subtitleText:`${acc.dept} 순서 자막 예시`,note:"음향 체크 완료"},0)];s.updatedAt=new Date().toISOString();setSub(acc,s)}});state.flatOrder=null;saveLocal();renderOverview();toast("관리자 예시 데이터가 로컬에 채워졌습니다. 필요 시 B2에 동기화하세요.")};
   $("#refreshSyncBtn").onclick=async()=>{if(!confirmDiscardIfDirty())return;dirty=false;await syncFromB2({force:true});toast("B2 큐시트 데이터를 새로고침했습니다.")};
   $("#saveOrderBtn").onclick=async()=>{
-    const {rows,flat}=buildSplitRows();
-    // flat 순서대로 부서별 큐 재정렬
-    const deptCueOrder=new Map();
-    const deptFirstPos=new Map();
-    flat.forEach((entry,idx)=>{
-      if(!deptFirstPos.has(entry.accId)) deptFirstPos.set(entry.accId,idx);
-      if(entry.cueId){
-        if(!deptCueOrder.has(entry.accId)) deptCueOrder.set(entry.accId,[]);
-        deptCueOrder.get(entry.accId).push(entry.cueId);
-      }
-    });
-    const now=new Date().toISOString();
-    state.accounts.forEach(a=>{
-      if(a.role==="dept"&&deptFirstPos.has(a.id)) a.order=deptFirstPos.get(a.id)+1;
-    });
-    for(const [accId,cueIds] of deptCueOrder.entries()){
-      const acc=state.accounts.find(a=>a.id===accId);
-      if(!acc) continue;
-      const sub=getSub(acc);
-      const orderedCues=cueIds.map(cid=>sub.cues.find(c=>c.id===cid)).filter(Boolean);
-      // 빠진 큐가 있으면 뒤에 붙임
-      sub.cues.forEach(c=>{ if(!cueIds.includes(c.id)) orderedCues.push(c); });
-      setSub(acc,{...sub,order:deptFirstPos.get(accId)+1||sub.order,cues:orderedCues,updatedAt:now});
-    }
-    saveLocal();
+    const btn=$("#saveOrderBtn");
+    const prevText=btn.textContent;
+    btn.disabled=true; btn.textContent="저장 중...";
     try{
+      const flat=ensureFlatOrder();
+      const deptFirstPos=new Map();
+      const deptCueOrder=new Map();
+      flat.forEach((entry,idx)=>{
+        if(!deptFirstPos.has(entry.accId)) deptFirstPos.set(entry.accId,idx);
+        if(entry.cueId){
+          if(!deptCueOrder.has(entry.accId)) deptCueOrder.set(entry.accId,[]);
+          deptCueOrder.get(entry.accId).push(entry.cueId);
+        }
+      });
+      const now=new Date().toISOString();
+      state.accounts.forEach(a=>{ if(a.role==="dept"&&deptFirstPos.has(a.id)) a.order=deptFirstPos.get(a.id)+1; });
+      // 로컬 큐 순서만 재정렬, B2 저장은 flatOrder만으로 충분
+      for(const [accId,cueIds] of deptCueOrder.entries()){
+        const acc=state.accounts.find(a=>a.id===accId);
+        if(!acc) continue;
+        const sub=getSub(acc);
+        const map=new Map(sub.cues.map(c=>[c.id,c]));
+        const ordered=cueIds.map(id=>map.get(id)).filter(Boolean);
+        sub.cues.forEach(c=>{ if(!cueIds.includes(c.id)) ordered.push(c); });
+        // setSub는 flatOrder를 초기화하므로 직접 갱신
+        state.subs[accId]={...normSub(sub,acc),cues:ordered,order:deptFirstPos.get(accId)+1||sub.order,updatedAt:now};
+      }
+      saveLocal();
+      // 핵심: 부서 파일 전체 재저장 안 함. flatOrder만 sys에 저장 -> 1회 요청
       await b2.saveSys();
-      for(const acc of deptList()){const s=state.subs[acc.id];if(s&&hasSubContent(s))await b2.saveDept(acc,s)}
       lastSubsSyncAt=Date.now();
       dirty=false;
-      toast("개별 쪼개진 순서가 B2에 저장되었습니다.")
-    }catch(e){toast(`순서 B2 저장 오류: ${e.message}`)}
+      toast(`개별 순서 ${flat.length}개 저장 완료 (1회 요청)`);
+    }catch(e){
+      toast(`순서 저장 오류: ${e.message}`);
+    }finally{
+      btn.disabled=false; btn.textContent=prevText;
+    }
   };
   $("#refreshB2Btn").onclick=async()=>{await refreshB2Files({force:true});toast("B2 파일 목록을 새로고침했습니다.")};
   $("#exportExcelBtn").onclick=exportExcel;
