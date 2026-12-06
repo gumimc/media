@@ -63,7 +63,28 @@ function emptySub(acc){return{uid:uidOf(acc),id:acc.id,dept:acc.dept,order:acc.o
 function normCue(c,i=0){const subs=Array.isArray(c?.subtitleFiles)?c.subtitleFiles:[];return{id:c?.id||`cue_${Date.now().toString(36)}_${i}_${Math.random().toString(36).slice(2,6)}`,title:c?.title||"",duration:c?.duration||"",media:Array.isArray(c?.mediaFiles)?c.mediaFiles:(Array.isArray(c?.media)?c.media:[]),youtube:c?.youtubeUrl||c?.youtube||"",subtitleFiles:subs.filter(f=>f&&isTxt(f)),docSubtitleFiles:[...(Array.isArray(c?.docSubtitleFiles)?c.docSubtitleFiles:[]),...subs.filter(f=>f&&!isTxt(f))],subtitleText:typeof c?.subtitleText==="string"?c.subtitleText:(Array.isArray(c?.subtitleLines)?c.subtitleLines.join("\n"):""),needHelp:!!c?.needSubtitleHelp,helpNote:c?.subtitleHelpNote||"",note:c?.note||"",reqBgm:!!c?.reqBgm,reqVideo:!!c?.reqVideo,bgmNote:c?.bgmNote||"",videoNote:c?.videoNote||""}}
 function normSub(raw,acc){const base=emptySub(acc||{id:raw?.id||"",dept:raw?.dept||"",uid:raw?.uid||raw?.id||"",order:raw?.order||99});if(!raw||typeof raw!=="object")return base;return{...base,...raw,uid:uidOf(acc||raw),id:acc?acc.id:(raw.id||""),dept:acc?acc.dept:(raw.dept||raw.deptName||""),order:Number(raw.deptOrderSeq||raw.order||acc?.order||99)||99,contact:raw.contact||"",mic:Math.max(0,Number(raw.micCount??raw.mic??0)||0),reqStand:!!(raw.reqMicStand??raw.reqStand),standCount:Math.max(0,Number(raw.micStandCount??raw.standCount??1)||1),useCeiling:!!(raw.useCeilingMic??raw.useCeiling),instruments:Array.isArray(raw.instruments)?raw.instruments:[],reqBgm:!!raw.reqBgm,reqVideo:!!raw.reqVideo,customFiles:Array.isArray(raw.customCueFiles)?raw.customCueFiles:(Array.isArray(raw.customFiles)?raw.customFiles:[]),note:raw.generalNote??raw.note??"",cues:Array.isArray(raw.cues)?raw.cues.map((c,i)=>normCue(c,i)):[],updatedAt:raw.updatedAt||null}}
 function migrateOld(raw){if(!raw||typeof raw!=="object")return null;const LEG={"uid_youth":"청년부","uid_elem":"초등부","uid_teen":"청소년부","uid_praise":"찬양팀","uid_infant":"영아부","uid_child":"아동부","uid_kindergarten":"유치부","uid_admin":"admin"};const st=defaultState();if(Array.isArray(raw.accounts)&&raw.accounts.length) st.accounts=ensureAdmin(raw.accounts.map(a=>({id:a.id,pw:a.pw,dept:a.deptName||a.dept||a.id,role:a.role||"dept",uid:a.id,order:Number(a.defaultOrderSeq||a.order||99)||99})));if(raw.eventInfo) st.event={name:raw.eventInfo.name||st.event.name,date:raw.eventInfo.date||"",notice:raw.eventInfo.notice||"",updatedAt:Number(raw.eventInfo.updatedAt||0)};const subs=raw.deptSubmissions||{};for(const [k,v] of Object.entries(subs)){ if(k==="__system_meta__"||!v||typeof v!=="object")continue; const realId=LEG[k]||LEG[v.deptUid]||v.deptId||v.id||k; const acc=st.accounts.find(a=>a.id===realId)||{id:realId,dept:v.deptName||realId,uid:realId,order:99}; st.subs[realId]=normSub({...v,uid:realId,id:realId},acc); }return st;}
-function loadState(){try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const parsed=JSON.parse(raw);if(parsed&&typeof parsed==="object"){if(Array.isArray(parsed.accounts)) parsed.accounts=ensureAdmin(parsed.accounts); return{...defaultState(),...parsed,accounts:ensureAdmin(parsed.accounts||defaultState().accounts),deletedSubs:Array.isArray(parsed.deletedSubs)?parsed.deletedSubs:[],hiddenSubs:Array.isArray(parsed.hiddenSubs)?parsed.hiddenSubs:[],subs:parsed.subs||{},flatOrder:parsed.flatOrder||null} const old=localStorage.getItem("gm_media_guide_b2_v20"); if(old){const m=migrateOld(JSON.parse(old)); if(m){ m.accounts=ensureAdmin(m.accounts); return m; }}}}catch(e){console.warn(e)} return defaultState()}
+function loadState(){
+  try{
+    const raw=localStorage.getItem(STORAGE_KEY);
+    if(raw){
+      try{
+        const parsed=JSON.parse(raw);
+        if(parsed&&typeof parsed==="object"){
+          if(Array.isArray(parsed.accounts)) parsed.accounts=ensureAdmin(parsed.accounts);
+          return {...defaultState(),...parsed,accounts:ensureAdmin(parsed.accounts||defaultState().accounts),deletedSubs:Array.isArray(parsed.deletedSubs)?parsed.deletedSubs:[],hiddenSubs:Array.isArray(parsed.hiddenSubs)?parsed.hiddenSubs:[],subs:parsed.subs||{},flatOrder:parsed.flatOrder||null}
+        }
+      }catch(pe){
+        console.error("STORAGE 깨짐, 초기화",pe);
+        localStorage.removeItem(STORAGE_KEY);
+      }
+      const old=localStorage.getItem("gm_media_guide_b2_v20");
+      if(old){
+        try{ const m=migrateOld(JSON.parse(old)); if(m){ m.accounts=ensureAdmin(m.accounts); return m; } }catch(e){ console.warn(e); }
+      }
+    }
+  }catch(e){ console.warn("loadState 실패",e); }
+  return defaultState();
+}
 let state=loadState();
 function saveLocal(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state))}catch(e){console.warn("localStorage 한도",e)}}
 let adminTab="overview", adminEditId=null, isSyncing=false, dirty=false, b2Files=[], isSavingDept=false;
@@ -306,7 +327,37 @@ function exportExcel(){if(typeof XLSX==="undefined"){toast("엑셀 라이브러�
 function uniqueZipPath(used,basePath){if(!used.has(basePath)){used.add(basePath);return basePath}const dot=basePath.lastIndexOf(".");const stem=dot>0?basePath.slice(0,dot):basePath;const ext=dot>0?basePath.slice(dot):"";let n=2;while(used.has(`${stem}_${n}${ext}`))n++;const finalPath=`${stem}_${n}${ext}`;used.add(finalPath);return finalPath}
 async function exportZip(){if(typeof JSZip==="undefined"){toast("ZIP 라이브러리 로드 실패");return}const zip=new JSZip();let added=0;setZipProg("ZIP 패키지 생성 준비 중...");try{const {rows}=buildSplitRows();for(let i=0;i<rows.length;i++){const r=rows[i];const seq=String(i+1).padStart(2,"0");const folder=zip.folder(`${seq}_${sanitize(r.acc.dept)}_${sanitize(r.cue?.title||"순서")}`);const usedPaths=new Set();const s=r.sub;const lines=[`부서명: ${r.acc.dept} (${r.acc.id})`,`순서명: ${r.cue?.title||"-"}`];if(s.customFiles) s.customFiles.forEach(cf=>lines.push(`자체큐시트: ${cf.name}`));if(r.cue){if(r.cue.subtitleText) folder.file(uniqueZipPath(usedPaths,`${sanitize(r.cue.title||"순서")}_자막.txt`),r.cue.subtitleText);for(const fm of [...(r.cue.media||[]),...txtFiles(r.cue),...docFiles(r.cue)]){setZipProg(`ZIP 추가 중: ${r.acc.dept} · ${fm.name}`);const blob=await b2.downloadBlob(fm);if(blob){folder.file(uniqueZipPath(usedPaths,sanitize(fm.name)),await blob.arrayBuffer());added++;}}}folder.file(`요약.txt`,lines.join("\n"));}setZipProg("ZIP 압축 중...");const content=await zip.generateAsync({type:"blob"});const url=URL.createObjectURL(content);const a=document.createElement("a");a.href=url;a.download=`${sanitize(state.event?.name||"행사큐시트")}_개별순서_ZIP.zip`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);toast(`ZIP 다운로드 완료 (${added}개 항목)`)}catch(e){toast(`ZIP 오류: ${e.message}`)}finally{setZipProg("")}}
 function bind(){
-  $("#loginForm").onsubmit=async e=>{e.preventDefault();const id=$("#loginId").value.trim(),pw=$("#loginPw").value.trim();if(id==="admin" && pw==="1234"){state.accounts=ensureAdmin(state.accounts);const adm=state.accounts.find(a=>a.id==="admin");state.sessionId=adm.id;dirty=false;adminTab="overview";adminEditId=deptList()[0]?.id||null;saveLocal();renderAll();toast(`${adm.dept} 계정으로 로그인되었습니다. B2 전체를 불러옵니다.`);await refreshAllOnLogin(adm);return;}let m=state.accounts.find(a=>a.id===id&&a.pw===pw);if(!m){await syncFromB2({force:true,silent:true}).catch(()=>null);state.accounts=ensureAdmin(state.accounts);m=state.accounts.find(a=>a.id===id&&a.pw===pw);}if(!m){toast("아이디 또는 비밀번호가 올바르지 않습니다.");return}state.sessionId=m.id;dirty=false;adminTab=m.role==="admin"?"overview":"dept";adminEditId=m.role==="admin"?(deptList()[0]?.id||null):m.id;saveLocal();renderAll();toast(`${m.dept} 계정으로 로그인되었습니다. B2 전체를 불러옵니다.`);await refreshAllOnLogin(m);};
+  $("#loginForm").onsubmit=async e=>{
+    e.preventDefault();
+    const id=$("#loginId").value.trim(),pw=$("#loginPw").value.trim();
+    console.log("[LOGIN TRY]",id);
+    state.accounts=ensureAdmin(state.accounts);
+    if(id==="admin" && pw==="1234"){
+      const adm=state.accounts.find(a=>a.id==="admin");
+      state.sessionId=adm.id;
+      dirty=false;
+      adminTab="overview";
+      adminEditId=deptList()[0]?.id||null;
+      saveLocal();
+      renderAll();
+      toast(`${adm.dept} 계정으로 로그인 (로컬 우선) - B2는 백그라운드 동기화`);
+      refreshAllOnLogin(adm).catch(err=>{ console.warn(err); setB2Status(`B2 동기화 실패: ${err.message} - 로컬 모드로 동작`); });
+      return;
+    }
+    let m=state.accounts.find(a=>a.id===id&&a.pw===pw);
+    if(!m){
+      try{ await syncFromB2({force:true,silent:true}); state.accounts=ensureAdmin(state.accounts); m=state.accounts.find(a=>a.id===id&&a.pw===pw); }catch(err){ console.warn("B2 sync 실패",err); }
+    }
+    if(!m){ toast("아이디 또는 비밀번호가 올바르지 않습니다. F12 콘솔 확인"); return; }
+    state.sessionId=m.id;
+    dirty=false;
+    adminTab=m.role==="admin"?"overview":"dept";
+    adminEditId=m.role==="admin"?(deptList()[0]?.id||null):m.id;
+    saveLocal();
+    renderAll();
+    toast(`${m.dept} 계정으로 로그인되었습니다.`);
+    refreshAllOnLogin(m).catch(()=>{});
+  };
   $("#resetStorageBtn").onclick=async()=>{if(!confirm("브라우저 로컬 캐시 및 저장 데이터를 초기화하시겠습니까?"))return;localStorage.removeItem(STORAGE_KEY);await idbClear();state=defaultState();adminEditId=null;dirty=false;lastSubsSyncAt=0;lastFilesSyncAt=0;renderAll();toast("브라우저 저장소가 초기화되었습니다.")};
   $("#adminDeptSelect").onchange=e=>{const nextId=e.target.value;if(nextId===adminEditId)return;if(!confirmDiscardIfDirty()){e.target.value=adminEditId||"";return}adminEditId=nextId;dirty=false;renderDept(true)};
   $("#reloadDeptBtn").onclick=async()=>{if(!confirmDiscardIfDirty())return;const acc=editingAcc();dirty=false;await syncFromB2({force:true,silent:true});renderDept(currentUser()?.role==="admin");toast(`${acc?.dept||"부서"} B2 최신 데이터를 불러왔습니다.`)};
