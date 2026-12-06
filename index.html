@@ -542,34 +542,42 @@ function buildSplitRows(){
 function moveSplitRow(rowIdx,delta){
   const {rows}=buildSplitRows();
   const targetIdx=rowIdx+delta;
-  if(rowIdx<0||rowIdx>=rows.length||targetIdx<0||targetIdx>=rows.length)return;
+  if(rowIdx<0||rowIdx>=rows.length||targetIdx<0||targetIdx>=rows.length) return;
+  
+  const movedRow = rows[rowIdx];
+  const targetRow = rows[targetIdx];
 
-  const movedRow=rows[rowIdx];
-  const targetRow=rows[targetIdx];
-  const now=new Date().toISOString();
-
-  // 1. 같은 부서 안에서의 이동 -> 해당 부서의 cues 순서만 재배치
-  if(movedRow.acc.id===targetRow.acc.id){
-    const currentSub=getSub(movedRow.acc);
-    if(!currentSub||!Array.isArray(currentSub.cues)||movedRow.ci<0||targetRow.ci<0)return;
-    const nextCues=currentSub.cues.map((c,i)=>normCue(c,i));
-    const [m]=nextCues.splice(movedRow.ci,1);
-    nextCues.splice(targetRow.ci,0,m);
-    setSub(movedRow.acc,{...currentSub,cues:nextCues,updatedAt:now});
-  }else{
-    // 2. 다른 부서 간의 이동 -> 부서 정렬 순서 재배치 후 순번 갱신
-    const list=deptList();
-    const fromDeptIdx=list.findIndex(a=>a.id===movedRow.acc.id);
-    const toDeptIdx=list.findIndex(a=>a.id===targetRow.acc.id);
-    if(fromDeptIdx<0||toDeptIdx<0)return;
-    const [dept]=list.splice(fromDeptIdx,1);
-    list.splice(toDeptIdx,0,dept);
-    list.forEach((a,i)=>{
-      a.order=i+1;
-      const s=state.subs[a.id];
-      if(s){s.order=i+1;s.updatedAt=now;}
-    });
+  // 다른 부서면 이동 금지 -> 같은 부서 안에서만 개별 이동
+  if(movedRow.acc.id !== targetRow.acc.id){
+    toast("같은 부서 안에서만 개별 순서 이동이 가능합니다.");
+    return;
   }
+
+  const accId = movedRow.acc.id;
+  const sub = state.subs[accId];
+  if(!sub || !sub.cues) return;
+
+  // 같은 부서 내 큐 2개의 위치 교환
+  const cues = [...sub.cues];
+  const from = movedRow.ci;
+  const to = targetRow.ci;
+  if(from<0||to<0||from>=cues.length||to>=cues.length) return;
+
+  const [moved] = cues.splice(from,1);
+  cues.splice(to,0,moved);
+
+  setSub(subs[accId] ? state.accounts.find(a=>a.id===accId) : movedRow.acc, {...sub, cues, updatedAt:new Date().toISOString()});
+  // 위 setSub가 acc 객체 필요해서 다시 정확히
+  const accObj = state.accounts.find(a=>a.id===accId);
+  if(accObj){
+    setSub(accObj,{...sub, cues, updatedAt:new Date().toISOString()});
+  }
+
+  dirty=true;
+  saveLocal();
+  renderAll();
+  toast(`${movedRow.acc.dept} - ${from+1}번째 ↔ ${to+1}번째 개별 이동 완료`);
+}
 
   dirty=true;
   saveLocal();
@@ -882,7 +890,9 @@ function renderOverview(){
   else body.innerHTML=rows.map((r,rowIdx)=>{
     const idPill=`<span class="id-badge">${esc(r.acc.id)}</span>`;
     const deptName=`<span>${esc(r.acc.dept)}</span>`;
-    const orderBtns=`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="-1" ${rowIdx===0?"disabled":""} title="${r.seq}번 순서를 한 칸 위로 이동">▲</button><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="1" ${rowIdx>=rows.length-1?"disabled":""} title="${r.seq}번 순서를 한 칸 아래로 이동">▼</button></div>`;
+const prevSame = rowIdx>0 && rows[rowIdx-1].acc.id===r.acc.id;
+const nextSame = rowIdx<rows.length-1 && rows[rowIdx+1].acc.id===r.acc.id;
+const orderBtns=`<div style="display:flex;gap:3px" class="nowrap"><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="-1" ${!prevSame?"disabled":""} title="${prevSame?'같은 부서 내에서 한 칸 위로':'같은 부서 내에서만 이동 가능'}">▲</button><button type="button" class="order-btn" data-row-move="${rowIdx}" data-d="1" ${!nextSame?"disabled":""} title="${nextSame?'같은 부서 내에서 한 칸 아래로':'같은 부서 내에서만 이동 가능'}">▼</button></div>`;
     const title=r.cue?esc(r.cue.title||`순서 ${r.ci+1}`):`<span class="helper">미등록</span>`;
     const dur=r.cue?.duration?esc(r.cue.duration):`<span class="helper">-</span>`;
     const mic=`${r.sub.mic||0}개 · 스탠드 ${r.sub.reqStand?`${r.sub.standCount||1}개`:"X"} · 천장 ${r.sub.useCeiling?"O":"X"}`;
