@@ -9,7 +9,7 @@
 <style>
 :root{
   --bg:#f6f7fb;
-  --card:#ffffff;
+  --card:#fff;
   --ink:#0f172a;
   --muted:#64748b;
   --border:#e2e8f0;
@@ -115,12 +115,6 @@ tr:hover td{background:#f8fafc}
 .upload-btn input{display:none}
 .dept-bar{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px 18px;margin-bottom:16px}
 .id-badge{display:inline-flex;align-items:center;justify-content:center;padding:5px 12px;border-radius:999px;font-family:Pretendard,'Noto Sans KR',Inter,sans-serif;font-size:12.5px;font-weight:800;letter-spacing:-0.01em;line-height:1;background:#fff;border:1px solid #e2e8f0;color:#475569;min-width:68px}
-.id-badge.dept-1{background:#f0fdf4;border-color:#bbf7d0;color:#14532d}
-.id-badge.dept-2{background:#f0f9ff;border-color:#bae6fd;color:#0c4a6e}
-.id-badge.dept-3{background:#fdf4ff;border-color:#f5d0fe;color:#701a75}
-.id-badge.dept-4{background:#fff7ed;border-color:#fed7aa;color:#7c2d12}
-.id-badge.dept-5{background:#f0fdfa;border-color:#99f6e0;color:#134e4a}
-.id-badge.dept-6{background:#fef2f2;border-color:#fecdd3;color:#7f1d1d}
 .order-btn{width:30px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #e2e8f0;background:#fff;border-radius:8px;font-size:11px;cursor:pointer}
 .order-btn:disabled{opacity:.35;cursor:not-allowed}
 .mic-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:10px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px}
@@ -443,7 +437,6 @@ async function syncFromB2({force=false,silent=false}={}){
       const remoteNorm=normSub({...v,uid:acc.id,id:acc.id},acc);
       const localNorm=local?normSub(local,acc):null;
       const rt=v.updatedAt?Date.parse(v.updatedAt):0, lt=local?.updatedAt?Date.parse(local.updatedAt):0;
-      /* 로컬에 더 많은 순서(cues)가 들어있는 경우 원격이 1개짜리 구버전이면 로컬 순서를 보존 */
       const localHasMoreCues=(localNorm?.cues?.length||0)>(remoteNorm.cues?.length||0)&&lt>=rt;
       if(!localHasMoreCues&&(!local||rt>=lt)){
         next[acc.id]=remoteNorm;
@@ -505,7 +498,7 @@ function confirmDiscardIfDirty(){
   return confirm("아직 B2에 동기화되지 않은 로컬 변경사항이 있습니다. 저장하지 않고 이동하시겠습니까?");
 }
 
-/* 부서별 다중 순서(예: 아동부 2개)를 각각 개별 행으로 분리 */
+/* 부서별 다중 순서(예: 청년부·아동부 2개 이상)를 개별 순서 행으로 분해 */
 function buildSplitRows(){
   const list=deptList();
   const hiddenSet=new Set(state.hiddenSubs||[]);
@@ -539,7 +532,7 @@ function buildSplitRows(){
   return {visibleDepts,rows};
 }
 
-/* 각 순서 행을 개별적으로 한 칸 위/아래로 이동하고 부서별 cues에 반영 */
+/* 분리된 순서 행(rowIdx)을 한 칸 위/아래로 이동하고 부서별 cues에 즉시 반영 */
 function moveSplitRow(rowIdx,delta){
   const {rows}=buildSplitRows();
   const targetIdx=rowIdx+delta;
@@ -569,7 +562,7 @@ function moveSplitRow(rowIdx,delta){
   dirty=true;
   saveLocal();
   renderAll();
-  toast(`순서 ${rowIdx+1} → ${targetIdx+1} 개별 이동 완료 (로컬 저장됨 · '순번 변경 저장'으로 B2 반영)`);
+  toast(`순서 ${rowIdx+1} → ${targetIdx+1} 이동 완료 ('순번 변경 저장'을 눌러 B2에 반영하세요)`);
 }
 
 function renderAll(){
@@ -705,7 +698,23 @@ function renderCues(sub,acc){
   c.innerHTML=cues.map((cue,idx)=>{const n=normCue(cue,idx);const yt=ytNorm(n.youtube);return `<div class="cue" data-idx="${idx}" data-cue-id="${esc(n.id)}"><div class="cue-head"><b data-num="${idx+1}">순서 ${idx+1}</b><div style="display:flex;gap:4px"><button type="button" class="btn btn-outline btn-xs" data-up="${idx}" ${idx===0?"disabled":""}>▲</button><button type="button" class="btn btn-outline btn-xs" data-down="${idx}" ${idx===cues.length-1?"disabled":""}>▼</button><button type="button" class="btn btn-danger btn-xs" data-del="${idx}">삭제</button></div></div><div class="grid3"><div><label>순서명 / 주제<input type="text" class="f-title" value="${esc(n.title)}" placeholder="예: 찬양, 특송, 율동"></label></div><div><label>예상 소요 시간<input type="text" class="f-dur" value="${esc(n.duration)}" placeholder="예: 3분"></label></div><div><label>유튜브 링크 (선택)<input type="url" class="f-yt" value="${esc(n.youtube)}" placeholder="https://youtu.be/..."></label>${yt?`<div style="margin-top:4px"><a class="yt" href="${esc(yt)}" target="_blank" rel="noopener">▶ 유튜브 링크 열기</a></div>`:(n.youtube?`<div class="helper" style="color:var(--danger)">올바른 유튜브 URL을 확인해 주세요.</div>`:"")}</div></div><div class="cue-play-row"><label class="check"><input type="checkbox" class="f-reqBgm" ${n.reqBgm?"checked":""}> 🎵 BGM 재생 요청</label><input type="text" class="f-bgmNote" value="${esc(n.bgmNote||"")}" placeholder="BGM 상세" style="flex:1;min-width:160px;padding:6px 10px;font-size:13px"><label class="check"><input type="checkbox" class="f-reqVideo" ${n.reqVideo?"checked":""}> 🎬 영상 재생 요청</label><input type="text" class="f-videoNote" value="${esc(n.videoNote||"")}" placeholder="영상 상세" style="flex:1;min-width:160px;padding:6px 10px;font-size:13px"></div><div class="upload-grid"><div class="upload-box"><div class="upload-top"><span class="upload-title">🎵 음원 / 영상 파일 <small style="color:#94a3b8">최대 500MB</small></span><label class="upload-btn">📁 파일 선택<input type="file" class="f-media" accept="audio/*,video/*,.mp3,.wav,.m4a,.mp4,.mov,.avi,.mkv,.webm" multiple></label></div><div style="font-size:11px;color:#94a3b8">MP3 · WAV · MP4 · MOV 등</div>${n.media.length?`<ul class="file-list">${n.media.map((f,i)=>`<li><span class="fname" title="${esc(f.name)}">${esc(f.name)}</span> <span class="fsize">(${fmt(f.size)})</span> ${f.b2Key?`<span class="pill pill-green">B2</span>`:`<span class="pill pill-warn">로컬</span>`} <button type="button" class="btn btn-outline btn-xs" data-dl-m="${idx}:${i}">다운로드</button> <button type="button" class="btn btn-danger btn-xs" data-del-m="${idx}:${i}">삭제</button></li>`).join("")}</ul>`:`<div class="helper">등록된 음원/영상 파일이 없습니다.</div>`}</div><div class="upload-box"><div class="upload-top"><span class="upload-title">📄 자막 파일 <small style="color:#94a3b8">.txt</small></span><label class="upload-btn">📁 파일 선택<input type="file" class="f-txt" accept=".txt,text/plain" multiple></label></div>${txtFiles(n).length?`<ul class="file-list">${txtFiles(n).map((f,i)=>`<li><span class="fname" title="${esc(f.name)}">${esc(f.name)}</span> <span class="fsize">(${fmt(f.size)})</span> ${f.b2Key?`<span class="pill pill-green">B2</span>`:`<span class="pill pill-warn">로컬</span>`} <button type="button" class="btn btn-outline btn-xs" data-dl-t="${idx}:${i}">다운로드</button> <button type="button" class="btn btn-danger btn-xs" data-del-t="${idx}:${i}">삭제</button></li>`).join("")}</ul>`:`<div class="helper">등록된 .txt 자막 파일이 없습니다.</div>`}</div><div class="upload-box"><div class="upload-top"><span class="upload-title">📑 워드/문서 <small style="color:#94a3b8">별도 첨부</small></span><label class="upload-btn">📁 파일 선택<input type="file" class="f-doc" accept=".doc,.docx,.hwp,.hwpx,.pdf,.ppt,.pptx" multiple></label></div>${docFiles(n).length?`<ul class="file-list">${docFiles(n).map((f,i)=>`<li><span class="fname" title="${esc(f.name)}">${esc(f.name)}</span> <span class="fsize">(${fmt(f.size)})</span> ${f.b2Key?`<span class="pill pill-green">B2</span>`:`<span class="pill pill-warn">로컬</span>`} <button type="button" class="btn btn-outline btn-xs" data-dl-d="${idx}:${i}">다운로드</button> <button type="button" class="btn btn-danger btn-xs" data-del-d="${idx}:${i}">삭제</button></li>`).join("")}</ul>`:`<div class="helper">첨부된 참고 문서가 없습니다.</div>`}</div></div><div style="margin-top:10px"><label>자막 직접 입력 / 붙여넣기 (저장 시 .txt로 B2 자동 업로드)<textarea class="f-text" style="min-height:76px" placeholder="자막 가사나 대사를 여기에 직접 입력하거나 붙여넣으세요.">${esc(n.subtitleText||"")}</textarea></label></div><div class="help ${n.needHelp?"req":""}"><label class="check"><input type="checkbox" class="f-help" ${n.needHelp?"checked":""}>자막 제작/정리 도움 요청</label><input type="text" class="f-helpnote" style="margin-top:8px" value="${esc(n.helpNote||"")}" placeholder="예: 찬양 후렴 반복 구간 자막 정리 필요"></div><div style="margin-top:10px"><label>순서별 음향/영상/진행 메모<input type="text" class="f-note" value="${esc(n.note||"")}" placeholder="예: 01:20 페이드아웃, 조명 어둡게"></label></div></div>`}).join("");
   c.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.up);const cur=collectDept(acc);if(i>0){const [it]=cur.cues.splice(i,1);cur.cues.splice(i-1,0,it);setSub(acc,cur);saveLocal();markDirty(acc);renderCues(cur,acc)}});
   c.querySelectorAll("[data-down]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.down);const cur=collectDept(acc);if(i<cur.cues.length-1){const [it]=cur.cues.splice(i,1);cur.cues.splice(i+1,0,it);setSub(acc,cur);saveLocal();markDirty(acc);renderCues(cur,acc)}});
-  c.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{const i=Number(b.dataset.del);const cur=collectDept(acc);const rem=cur.cues[i];cur.cues.splice(i,1);if(rem){for(const f of [...(rem.media||[]),...txtFiles(rem),...docFiles(rem)]){if(f?.b2Key)await b2.deleteFile(f.b2Key).catch(()=>null);if(f?.id)await idbDel(f.id)}}setSub(acc,cur);saveLocal();markDirty(acc);renderCues(cur,acc);toast(`순서 ${i+1}이 제거되었습니다. '저장 및 B2 동기화'를 눌러 반영하세요.`)});
+  c.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+    const i=Number(b.dataset.del);
+    const cur=collectDept(acc);
+    const rem=cur.cues[i];
+    cur.cues.splice(i,1);
+    if(rem){
+      for(const f of [...(rem.media||[]),...txtFiles(rem),...docFiles(rem)]){
+        if(f?.b2Key)await b2.deleteFile(f.b2Key).catch(()=>null);
+        if(f?.id)await idbDel(f.id)
+      }
+    }
+    setSub(acc,cur);
+    saveLocal();
+    markDirty(acc);
+    renderCues(cur,acc);
+    toast(`순서 ${i+1}이 제거되었습니다. '저장 및 B2 동기화'를 눌러 반영하세요.`)
+  });
   c.querySelectorAll(".f-media").forEach(inp=>inp.onchange=async(e)=>{const fs=Array.from(e.target.files||[]);e.target.value="";if(fs.length)await uploadToCue(acc,Number(inp.closest(".cue").dataset.idx),fs,"media")});
   c.querySelectorAll(".f-txt").forEach(inp=>inp.onchange=async(e)=>{const fs=Array.from(e.target.files||[]);e.target.value="";if(fs.length)await uploadToCue(acc,Number(inp.closest(".cue").dataset.idx),fs,"subtitle_txt")});
   c.querySelectorAll(".f-doc").forEach(inp=>inp.onchange=async(e)=>{const fs=Array.from(e.target.files||[]);e.target.value="";if(fs.length)await uploadToCue(acc,Number(inp.closest(".cue").dataset.idx),fs,"subtitle_doc")});
