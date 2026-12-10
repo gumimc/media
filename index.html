@@ -41,8 +41,8 @@
 const STORAGE_KEY="gm_cue_v3";
 const IDB_NAME="gm_cue_files_v3", IDB_STORE="files";
 const MAX_FILE=500*1024*1024, LOCAL_CACHE_MAX=15*1024*1024;
-const PART_SIZE=8*1024*1024; // 8MB 파트 분할 업로드
-const LARGE_THRESHOLD=15*1024*1024; // 15MB 이상은 대용량 파트 업로드 사용
+const PART_SIZE=8*1024*1024;
+const LARGE_THRESHOLD=15*1024*1024;
 const SYS_KEY="__system_meta__";
 const WORKER="https://lingering-bread-b3e6.winnee.workers.dev";
 const BUCKET="gumimc-media-files";
@@ -95,7 +95,6 @@ function setAutoSaveStatus(text,tone="muted"){const el=$("#autoSaveBadge");if(!e
 function setB2Status(text){const el=$("#b2Status");if(el)el.textContent=text}
 async function fetchTimeout(url,opt={},ms=15000){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{return await fetch(url,{...opt,signal:c.signal})}finally{clearTimeout(t)}}
 
-/* XHR 기반 단일 업로드 (진행률 % 실시간 표시) */
 function xhrPostBinary(url,body,headers={},onProgress=null,timeoutMs=180000){
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();
@@ -132,14 +131,12 @@ const b2={
   async deleteSub(uid){const r=await fetchTimeout(`${WORKER}?action=delete`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:`_submissions/${uid}.json`,deptId:uid})},12000);if(!r.ok)throw new Error(`delete sub ${r.status}`)},
   async listFiles(){const r=await fetchTimeout(`${WORKER}?action=list&_t=${Date.now()}`,{cache:"no-store"},20000);const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||`list ${r.status}`);return d.files||[]},
 
-  /* 교체된 워커와 100% 호환되는 업로드 (15MB 이상은 8MB 파트 분할 업로드 + 진행률 표시) */
   async upload(file,dept,kind,fileId,onProg){
     if(file.size>MAX_FILE)throw new Error(`500MB 초과: ${fmt(file.size)}`);
     const key=`event_files/${sanitize(dept||file.name||"부서")}/${sanitize(kind)}/${sanitize(fileId)}_${sanitize(file.name)}`;
     const isTxtKind=kind==="subtitle_txt"||file.name.toLowerCase().endsWith(".txt");
     const contentType=isTxtKind?"text/plain; charset=utf-8":(file.type||"application/octet-stream");
 
-    // 15MB 이상 대용량: start_large_file -> upload_part (8MB) -> finish_large_file
     if(!isTxtKind&&file.size>=LARGE_THRESHOLD){
       if(onProg)onProg({text:`${file.name} 대용량 업로드 세션 시작 중...`,pct:0});
       const startRes=await fetchTimeout(`${WORKER}?action=start_large_file`,{
@@ -212,7 +209,6 @@ const b2={
       }
     }
 
-    // 15MB 미만: 기존 단일 업로드 + XHR 실시간 진행률
     const url=`${WORKER}?action=${isTxtKind?"upload_text":"upload_file"}&objectKey=${encodeURIComponent(key)}`;
     if(onProg)onProg({text:`${file.name} 업로드 시작... (0% · 0 B / ${fmt(file.size)})`,pct:0});
     const d=await xhrPostBinary(
@@ -283,7 +279,25 @@ async function syncFromB2({force=false,silent=false}={}){
       if(sys.event&&typeof sys.event==="object"){const ru=Number(sys.event.updatedAt||0),lu=Number(state.event?.updatedAt||0);if(force||ru>=lu)state.event={name:sys.event.name||state.event.name,date:sys.event.date||"",notice:sys.event.notice||"",updatedAt:ru||Date.now()}}
     }
     const delSet=new Set(state.deletedSubs||[]);const next={...state.subs};for(const dId of delSet)delete next[dId];
-    for(const [k,v] of Object.entries(remote)){if(k===SYS_KEY||!v||typeof v!=="object"||v.isSystemMeta)continue;const acc=state.accounts.find(a=>a.id===k||a.id===v.id||a.id===v.deptId);if(!acc||delSet.has(acc.id))continue;const local=next[acc.id];const remoteNorm=normSub({...v,uid:acc.id,id:acc.id},acc);const localNorm=local?normSub(local,acc):null;const rt=v.updatedAt?Date.parse(v.updatedAt):0, lt=local?.updatedAt?Date.parse(local.updatedAt):0;const localHasMoreCues=(localNorm?.cues?.length||0)>(remoteNorm.cues?.length||0)&&lt>=rt;if(!localHasMoreCues&&(!local||rt>=lt)){next[acc.id]=remoteNorm;if(hasSubContent(remoteNorm)){state.hiddenSubs=(state.hiddenSubs||[]).filter(id=>id!==acc.id);state.deletedSubs=(state.deletedSubs||[]).filter(id=>id!==acc.id);}}}
+    for(const [k,v] of Object.entries(remote)){
+      if(k===SYS_KEY||!v||typeof v!=="object"||v.isSystemMeta)continue;
+      const acc=state.accounts.find(a=>a.id===k||a.id===v.id||a.id===v.deptId);
+      if(!acc||delSet.has(acc.id))continue;
+      const local=next[acc.id];
+      const remoteNorm=normSub({...v,uid:acc.id,id:acc.id},acc);
+      const localNorm=local?normSub(local,acc):null;
+      const rt=v.updatedAt?Date.parse(v.updatedAt):0, lt=local?.updatedAt?Date.parse(local.updatedAt):0;
+      const localCueCount=localNorm?.cues?.length||0;
+      const remoteCueCount=remoteNorm.cues?.length||0;
+      const localHasMoreCues=localCueCount>remoteCueCount;
+      if(!localHasMoreCues&&(!local||rt>=lt)){
+        next[acc.id]=remoteNorm;
+        if(hasSubContent(remoteNorm)){
+          state.hiddenSubs=(state.hiddenSubs||[]).filter(id=>id!==acc.id);
+          state.deletedSubs=(state.deletedSubs||[]).filter(id=>id!==acc.id);
+        }
+      }
+    }
     state.subs=next;state.accounts=ensureAdmin(state.accounts);saveLocal();setB2Status(`B2 동기화 완료 (${new Date().toLocaleTimeString("ko-KR")})`);if(!silent)renderAll();return true
   }catch(e){console.warn(e);setB2Status(`B2 동기화 오류: ${e.message}`);if(!silent)toast(`B2 동기화 오류: ${e.message}`);return false}finally{isSyncing=false}
 }
@@ -420,15 +434,8 @@ function moveSplitRow(rowIdx,delta){
 
 function renderAll(){
   const u=currentUser();
-  if(!u){
-    $("#loginView").classList.remove("hidden");
-    $("#appView").classList.add("hidden");
-    $("#topbarActions").innerHTML=`<span class="user-badge">로그아웃 상태</span><button type="button" class="btn btn-ghost btn-sm" id="topResetCacheBtn">캐시 초기화</button>`;
-    $("#topResetCacheBtn").onclick=clearBrowserCacheAll;
-    return;
-  }
-  $("#loginView").classList.add("hidden");
-  $("#appView").classList.remove("hidden");
+  if(!u){$("#loginView").classList.remove("hidden");$("#appView").classList.add("hidden");$("#topbarActions").innerHTML=`<span class="user-badge">로그아웃 상태</span><button type="button" class="btn btn-ghost btn-sm" id="topResetCacheBtn">캐시 초기화</button>`;$("#topResetCacheBtn").onclick=clearBrowserCacheAll;return}
+  $("#loginView").classList.add("hidden");$("#appView").classList.remove("hidden");
   $("#topbarActions").innerHTML=`<span class="user-badge">${esc(u.role==="admin"?`관리자 (${u.dept})`:`${u.dept} (${u.id})`)}</span><button type="button" class="btn btn-ghost btn-sm" id="topResetCacheBtn">캐시 초기화</button><button type="button" class="btn btn-ghost btn-sm" id="syncBtn">B2 동기화</button><button type="button" class="btn btn-ghost btn-sm" id="logoutBtn">로그아웃</button>`;
   $("#topResetCacheBtn").onclick=clearBrowserCacheAll;
   $("#syncBtn").onclick=async()=>{if(!confirmDiscardIfDirty())return;dirty=false;await syncFromB2({force:true});if(u.role==="admin"&&adminTab==="overview")await refreshB2Files({force:true});toast("B2 동기화 완료")};
@@ -581,10 +588,10 @@ function renderOverview(){
   renderB2Table();
 }
 function renderB2Table(){const tb=$("#b2Body");if(!tb)return;const files=(b2Files||[]).filter(f=>f&&f.objectKey&&!f.objectKey.startsWith("_submissions/"));if(!files.length){tb.innerHTML=`<tr><td colspan="5" class="helper">B2 파일 목록은 트랜잭션 절약을 위해 'B2 파일 목록 새로고침' 클릭 시에만 조회합니다.</td></tr>`;return}tb.innerHTML=files.map(f=>`<tr><td class="nowrap">${esc(f.deptName||f.objectKey.split("/")[1]||"기타")}</td><td class="nowrap"><span class="pill pill-blue">${esc(f.kind||f.objectKey.split("/")[2]||"file")}</span></td><td>${esc(f.fileName||f.objectKey.split("/").pop()||"download")}</td><td class="nowrap">${fmt(f.size)}</td><td class="nowrap"><div class="b2-actions"><button type="button" class="btn btn-outline btn-xs" data-b2dl="${esc(f.objectKey)}">다운로드</button><button type="button" class="btn btn-danger btn-xs" data-b2del="${esc(f.objectKey)}">삭제</button></div></td></tr>`).join("");tb.querySelectorAll("[data-b2dl]").forEach(b=>b.onclick=async()=>{const f=files.find(x=>x.objectKey===b.dataset.b2dl);if(f)await downloadFile({id:f.objectKey,name:f.fileName||f.objectKey.split("/").pop()||"download",size:Number(f.size||0),type:f.contentType||"application/octet-stream",b2Key:f.objectKey,b2Bucket:BUCKET})});tb.querySelectorAll("[data-b2del]").forEach(b=>b.onclick=async()=>{const k=b.dataset.b2del;if(!confirm(`B2에서 '${k}' 파일을 영구 삭제하시겠습니까?`))return;try{await b2.deleteFile(k);b2Files=b2Files.filter(x=>x.objectKey!==k);renderB2Table();toast("B2 파일이 삭제되었습니다.")}catch(e){toast(`삭제 실패: ${e.message}`)}})}
-function renderManage(){const sorted=[...state.accounts].sort((a,b)=>{if(a.role==="admin"&&b.role!=="admin")return -1;if(a.role!=="admin"&&b.role==="admin")return 1;return (a.order||99)-(b.order||99)});$("#accBody").innerHTML=sorted.map(a=>{const isAdmin=a.role==="admin";return `<tr><td>${esc(a.dept)}</td><td><span class="id-badge">${esc(a.id)}</span></td><td><code>${esc(a.pw)}</code></td><td>${isAdmin?"-":esc(String(a.order||"-"))}</td><td>${isAdmin?`<span class="pill pill-blue">관리자</span>`:`<span class="pill pill-muted">부서</span>`}</td><td>${isAdmin?`<span class="helper">고정</span>`:`<button type="button" class="btn btn-danger btn-xs" data-del-acc="${esc(a.id)}">삭제</button>`}</td></tr>`}).join("");$("#accBody").querySelectorAll("[data-del-acc]").forEach(b=>b.onclick=async()=>{const target=state.accounts.find(a=>a.id===b.dataset.delAcc&&a.role!=="admin"&&a.id!=="admin");if(!target)return;if(!confirm(`'${target.dept} (${target.id})' 계정을 삭제하시겠습니까?`))return;const prevSub=getSub(target);const {keys:delKeys,ids:delIds}=collectSubKeys(prevSub);state.accounts=ensureAdmin(state.accounts.filter(a=>a.id!==target.id));delete state.subs[target.id];state.deletedSubs=Array.from(new Set([...(state.deletedSubs||[]),target.id])).filter(id=>id!=="admin");state.hiddenSubs=Array.from(new Set([...(state.hiddenSubs||[]),target.id])).filter(id=>id!=="admin");state.flatOrder=null;deptList().forEach((a,i)=>{a.order=i+1;const s=state.subs[a.id];if(s)s.order=i+1});saveLocal();renderManage();for(const k of delKeys){await b2.deleteFile(k).catch(()=>null)}for(const id of delIds){await idbDel(id)}b2Files=b2Files.filter(f=>!delKeys.has(f.objectKey));await b2.saveSys().catch(()=>null);await b2.deleteSub(target.id).catch(()=>null);toast(`'${target.dept}' 계정이 삭제되었습니다.`)})}
+function renderManage(){const sorted=[...state.accounts].sort((a,b)=>{if(a.role==="admin"&&b.role!=="admin")return -1;if(a.role!=="admin"&&b.role==="admin")return 1;return (a.order||99)-(b.order||99)});$("#accBody").innerHTML=sorted.map(a=>{const isAdmin=a.role==="admin";return `<tr><td>${esc(a.dept)}</td><td><span class="id-badge">${esc(a.id)}</span></td><td><code>${esc(a.pw)}</code></td><td>${isAdmin?"-":esc(String(a.order||"-"))}</td><td>${isAdmin?`<span class="pill pill-blue">관리자</span>`:`<span class="pill pill-muted">부서</span>`}</td><td>${isAdmin?`<span class="helper">고정</span>`:`<button type="button" class="btn btn-danger btn-xs" data-del-acc="${esc(a.id)}">삭제</button>`}</td></tr>`}).join("");$("#accBody").querySelectorAll("[data-del-acc]").forEach(b=>b.onclick=async()=>{const target=state.accounts.find(a=>a.id===b.dataset.delAcc&&a.role!=="admin"&&a.id!=="admin");if(!target)return;if(!confirm(`'${target.dept} (${target.id})' 계정을 삭제하시겠습니까?`))return;const prevSub=getSub(target);const {keys:delKeys,ids:delIds}=collectSubKeys(prevSub);state.accounts=ensureAdmin(state.accounts.filter(a=>a.id!==target.id));delete state.subs[target.id];state.deletedSubs=Array.from(new Set([...(state.deletedSubs||[]),target.id])).filter(id=>id!=="admin");state.hiddenSubs=Array.from(new Set([...(state.hiddenSubs||[]),target.id])).filter(id!=="admin");state.flatOrder=null;deptList().forEach((a,i)=>{a.order=i+1;const s=state.subs[a.id];if(s)s.order=i+1});saveLocal();renderManage();for(const k of delKeys){await b2.deleteFile(k).catch(()=>null)}for(const id of delIds){await idbDel(id)}b2Files=b2Files.filter(f=>!delKeys.has(f.objectKey));await b2.saveSys().catch(()=>null);await b2.deleteSub(target.id).catch(()=>null);toast(`'${target.dept}' 계정이 삭제되었습니다.`)})}
 function exportExcel(){if(typeof XLSX==="undefined"){toast("엑셀 라이브러리 로드 실패");return}const {rows}=buildSplitRows();const exRows=rows.map((r,i)=>{return{"전체순번":i+1,"부서순서":r.sub.order||r.acc.order,"아이디":r.acc.id,"부서명":r.acc.dept,"담당자":r.sub.contact||"","순서명/주제":r.cue?.title||"","소요시간":r.cue?.duration||"","마이크수":r.sub.mic||0,"스탠드요청":r.sub.reqStand?`예 (${r.sub.standCount||1}개)`:"아니오","천장E/L마이크":r.sub.useCeiling?"사용":"미사용","사용악기":(r.sub.instruments||[]).join(", "),"BGM요청":r.sub.reqBgm?"예":"아니오","영상요청":r.sub.reqVideo?"예":"아니오","자체큐시트":(r.sub.customFiles||[]).map(f=>f.name).join(", "),"음원/영상파일":(r.cue?.media||[]).map(f=>f.name).join(", "),"자막파일(.txt)":txtFiles(r.cue||{}).map(f=>f.name).join(", "),"자막문서":docFiles(r.cue||{}).map(f=>f.name).join(", "),"유튜브링크":ytNorm(r.cue?.youtube||"")||(r.cue?.youtube||""),"자막내용":r.cue?.subtitleText||"","자막도움요청":r.cue?.needHelp?`예 (${r.cue?.helpNote||""})`:"아니오","순서메모":r.cue?.note||"","부서전달사항":r.sub.note||""}});const ws=XLSX.utils.json_to_sheet(exRows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"통합큐시트");XLSX.writeFile(wb,`${sanitize(state.event?.name||"행사큐시트")}_통합큐시트.xlsx`);toast("엑셀 다운로드 완료")}
 function uniqueZipPath(used,basePath){if(!used.has(basePath)){used.add(basePath);return basePath}const dot=basePath.lastIndexOf(".");const stem=dot>0?basePath.slice(0,dot):basePath;const ext=dot>0?basePath.slice(dot):"";let n=2;while(used.has(`${stem}_${n}${ext}`))n++;const finalPath=`${stem}_${n}${ext}`;used.add(finalPath);return finalPath}
-async function exportZip(){if(typeof JSZip==="undefined"){toast("ZIP 라이브러리 로드 실패");return}const zip=new JSZip();let added=0;setZipProg("ZIP 패키지 생성 준비 중...");try{const {rows}=buildSplitRows();for(let i=0;i<rows.length;i++){const r=rows[i];const seq=String(i+1).padStart(2,"0");const folder=zip.folder(`${seq}_${sanitize(r.acc.dept)}_${sanitize(r.cue?.title||"순서")}`);const usedPaths=new Set();const s=r.sub;const lines=[`부서명: ${r.acc.dept} (${r.acc.id})`,`순서명: ${r.cue?.title||"-"}`];if(s.customFiles) s.customFiles.forEach(cf=>lines.push(`자체큐시트: ${cf.name}`));if(r.cue){if(r.cue.subtitleText) folder.file(uniqueZipPath(usedPaths,`${sanitize(r.cue.title||"순서")}_자막.txt`),r.cue.subtitleText);for(const fm of [...(r.cue.media||[]),...txtFiles(r.cue),...docFiles(r.cue)]){setZipProg(`ZIP 추가 중: ${r.acc.dept} · ${fm.name}`);const blob=await b2.downloadBlob(fm);if(blob){folder.file(uniqueZipPath(usedPaths,sanitize(fm.name)),await blob.arrayBuffer());added++;}}}folder.file(`요약.txt`,lines.join("\n"));}setZipProg("ZIP 압축 중...");const content=await zip.generateAsync({type:"blob"});const url=URL.createObjectURL(content);const a=document.createElement("a");a.href=url;a.download=`${sanitize(state.event?.name||"행사큐시트")}_개별순서_ZIP.zip`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);toast(`ZIP 다운로드 완료 (${added}개 항목)`)}catch(e){toast(`ZIP 오류: ${e.message}`)}finally{setZipProg("")}}
+async function exportZip(){if(typeof JSZip==="undefined"){toast("ZIP 라이브러리 로드 실패");return}const zip=new JSZip();let added=0;setZipProg("ZIP 패키지 생성 준비 중...");try{const {rows}=buildSplitRows();for(let i=0;i<rows.length;i++){const r=rows[i];const seq=String(i+1).padStart(2,"0");const folder=zip.folder(`${seq}_${sanitize(r.acc.dept)}_${sanitize(r.cue?.title||"순서")}`);const usedPaths=new Set();const s=r.sub;const lines=[`부서명: ${r.acc.dept} (${r.acc.id})`,`순서명: ${r.cue?.title||"-"}`];if(s.customFiles) s.customFiles.forEach(cf=>lines.push(`자체큐시트: ${cf.name}`));if(r.cue){if(r.cue.subtitleText) folder.file(uniqueZipPath(usedPaths,`${sanitize(r.cue.title||"순서")}_자막.txt`),r.cue.subtitleText);for(const fm of [...(r.cue.media||[]),...txtFiles(r.cue),...docFiles(r.cue)]){setZipProg(`ZIP 추가 중: ${r.acc.dept} · ${fm.name}`);const blob=await b2.downloadBlob(fm);if(blob){folder.file(uniqueZipPath(usedPaths,sanitize(fm.name)),await blob.arrayBuffer());added++;}}}folder.file(`요약.txt`,lines.join("\n"));}setZipProg("ZIP 압축 중...");const content=await zip.generateAsync({type:"blob"});const url=URL.createObjectURL(content);const a=document.createElement("a");a.href=url;a.download=`${sanitize(state.event?.name||"행사큐시트")}_개별순서_ZIP.zip`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);toast(`ZIP 다운로드 완료 (${added}개 항목)`)}}catch(e){toast(`ZIP 오류: ${e.message}`)}finally{setZipProg("")}}
 
 function bind(){
   $("#loginForm").onsubmit=async e=>{e.preventDefault();const id=$("#loginId").value.trim(),pw=$("#loginPw").value.trim();state.accounts=ensureAdmin(state.accounts);if(id==="admin" && pw==="1234"){const adm=state.accounts.find(a=>a.id==="admin");state.sessionId=adm.id;dirty=false;adminTab="overview";adminEditId=deptList()[0]?.id||null;saveLocal();renderAll();toast(`${adm.dept} 계정으로 로그인 (로컬 우선) - B2는 백그라운드 동기화`);refreshAllOnLogin(adm).catch(err=>{ console.warn(err); setB2Status(`B2 동기화 실패: ${err.message} - 로컬 모드로 동작`); });return;}let m=state.accounts.find(a=>a.id===id&&a.pw===pw);if(!m){try{ await syncFromB2({force:true,silent:true}); state.accounts=ensureAdmin(state.accounts); m=state.accounts.find(a=>a.id===id&&a.pw===pw); }catch(err){ console.warn("B2 sync 실패",err); }}if(!m){ toast("아이디 또는 비밀번호가 올바르지 않습니다."); return; }state.sessionId=m.id;dirty=false;adminTab=m.role==="admin"?"overview":"dept";adminEditId=m.role==="admin"?(deptList()[0]?.id||null):m.id;saveLocal();renderAll();toast(`${m.dept} 계정으로 로그인되었습니다.`);refreshAllOnLogin(m).catch(()=>{});};
